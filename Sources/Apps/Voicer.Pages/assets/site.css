@@ -42,8 +42,9 @@ a:hover { color: var(--blue-light); text-decoration: underline; }
 /* Header */
 .top {
   position: sticky; top: 0; z-index: 10;
-  background: rgba(27, 29, 33, 0.86);
-  backdrop-filter: blur(10px);
+  /* Nearly opaque instead of a blur behind it: a backdrop blur over animated content costs Firefox a full redraw of the
+     header on every frame. */
+  background: rgba(27, 29, 33, 0.97);
   border-bottom: 1px solid var(--line);
 }
 .top .wrap { display: flex; align-items: center; gap: 18px; height: 60px; }
