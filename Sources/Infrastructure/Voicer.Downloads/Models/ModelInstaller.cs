@@ -43,7 +43,33 @@ public sealed class ModelInstaller : IModelInstaller
     /// <inheritdoc />
     public Task InstallDetectorAsync(IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
     {
-        var detector = SpeechDetectorModel.SileroVad;
+        return InstallAsync(SpeechDetectorModel.SileroVad, progress, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task InstallSpeakerModelsAsync(IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
+    {
+        SpeechDetectorModel[] models = [SpeechDetectorModel.SpeakerSegmentation, SpeechDetectorModel.SpeakerEmbedding];
+        var total = models.Sum(m => m.SizeBytes);
+
+        long done = 0;
+        foreach (var model in models)
+        {
+            var part = progress is null ? null : new OffsetProgress(progress, done, total);
+            await InstallAsync(model, part, cancellationToken).ConfigureAwait(false);
+            done += model.SizeBytes;
+        }
+    }
+
+    /// <summary>
+    /// Downloads the pinned file of a detector when it is not there yet.
+    /// </summary>
+    /// <param name="detector">The detector.</param>
+    /// <param name="progress">Receives the progress of the download.</param>
+    /// <param name="cancellationToken">Stops the download.</param>
+    /// <returns>A task that completes when the detector is installed.</returns>
+    private Task InstallAsync(SpeechDetectorModel detector, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
+    {
         if (_store.IsDetectorInstalled(detector))
         {
             return Task.CompletedTask;
@@ -52,5 +78,20 @@ public sealed class ModelInstaller : IModelInstaller
         var request = new DownloadRequest(detector.DownloadUri, _store.DetectorFileOf(detector), detector.SizeBytes, detector.Sha256);
 
         return _downloader.DownloadAsync(request, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reports the progress of one file of several as the progress of all of them: the files before it are done.
+    /// </summary>
+    /// <param name="inner">Receives the progress of all the files.</param>
+    /// <param name="offset">The bytes of the files before this one.</param>
+    /// <param name="total">The bytes of all the files.</param>
+    private sealed class OffsetProgress(IProgress<DownloadProgress> inner, long offset, long total) : IProgress<DownloadProgress>
+    {
+        /// <inheritdoc />
+        public void Report(DownloadProgress value)
+        {
+            inner.Report(value with { DoneBytes = offset + value.DoneBytes, TotalBytes = total });
+        }
     }
 }

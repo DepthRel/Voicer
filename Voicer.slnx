@@ -8,6 +8,7 @@
   </Folder>
   <Folder Name="/Sources/Infrastructure/">
     <Project Path="Sources/Infrastructure/Voicer.Audio/Voicer.Audio.csproj" />
+    <Project Path="Sources/Infrastructure/Voicer.Diagnostics/Voicer.Diagnostics.csproj" />
     <Project Path="Sources/Infrastructure/Voicer.Downloads/Voicer.Downloads.csproj" />
     <Project Path="Sources/Infrastructure/Voicer.LanguageModels/Voicer.LanguageModels.csproj" />
     <Project Path="Sources/Infrastructure/Voicer.Media/Voicer.Media.csproj" />
@@ -15,12 +16,14 @@
   </Folder>
   <Folder Name="/Sources/Speech/">
     <Project Path="Sources/Speech/Voicer.Speech.Llama/Voicer.Speech.Llama.csproj" />
+    <Project Path="Sources/Speech/Voicer.Speech.Speakers/Voicer.Speech.Speakers.csproj" />
     <Project Path="Sources/Speech/Voicer.Speech.Whisper/Voicer.Speech.Whisper.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/Voicer.Audio.Tests/Voicer.Audio.Tests.csproj" />
     <Project Path="Tests/Voicer.Conventions.Tests/Voicer.Conventions.Tests.csproj" />
     <Project Path="Tests/Voicer.Core.Tests/Voicer.Core.Tests.csproj" />
+    <Project Path="Tests/Voicer.Diagnostics.Tests/Voicer.Diagnostics.Tests.csproj" />
     <Project Path="Tests/Voicer.Downloads.Tests/Voicer.Downloads.Tests.csproj" />
     <Project Path="Tests/Voicer.LanguageModels.Tests/Voicer.LanguageModels.Tests.csproj" />
     <Project Path="Tests/Voicer.Localization.Tests/Voicer.Localization.Tests.csproj" />

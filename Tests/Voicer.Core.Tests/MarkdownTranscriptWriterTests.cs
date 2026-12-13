@@ -40,6 +40,29 @@ public sealed class MarkdownTranscriptWriterTests
     }
 
     /// <summary>
+    /// With voices every turn is a paragraph that begins with the name of its voice in bold.
+    /// </summary>
+    [Fact]
+    public void Write_WithVoices_NamesEveryTurn()
+    {
+        var transcript = _transcript with
+        {
+            Segments =
+            [
+                new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), " Are you sure?", 0),
+                new TranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), " Absolutely!", 1),
+                new TranscriptSegment(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(3), " Good.", 0),
+                new TranscriptSegment(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(4), " # Next.", 0),
+            ],
+            Speakers = ["Anna_K", "Boris"],
+        };
+
+        var markdown = new MarkdownTranscriptWriter(TestTexts.English).Write(transcript);
+
+        markdown.Should().EndWith("\n**Anna\\_K:** Are you sure?\n\n**Boris:** Absolutely!\n\n**Anna\\_K:** Good.  \n\\# Next.\n");
+    }
+
+    /// <summary>
     /// A summary comes before the text, as the model wrote it in Markdown, each under its heading; without one there are
     /// no headings.
     /// </summary>

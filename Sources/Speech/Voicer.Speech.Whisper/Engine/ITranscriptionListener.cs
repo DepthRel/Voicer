@@ -8,6 +8,12 @@ namespace Voicer.Speech.Whisper.Engine;
 public interface ITranscriptionListener
 {
     /// <summary>
+    /// Called while the speakers of the recording are told apart, before the model is loaded.
+    /// </summary>
+    /// <param name="percent">How much of the recording is searched, from 0 to 100.</param>
+    void FindingSpeakers(double percent);
+
+    /// <summary>
     /// Called once the model is loaded and the recognition starts.
     /// </summary>
     void ModelLoaded();

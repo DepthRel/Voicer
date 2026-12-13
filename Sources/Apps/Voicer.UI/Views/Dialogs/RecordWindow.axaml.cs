@@ -7,7 +7,9 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Voicer.Core.Search;
 using Voicer.UI.Controls;
+using Voicer.UI.Enums;
 using Voicer.UI.ViewModels.Dialogs;
+using Voicer.UI.ViewModels.Items;
 
 namespace Voicer.UI.Views.Dialogs;
 
@@ -44,6 +46,10 @@ public partial class RecordWindow : Window
     {
         InitializeComponent();
         _refresh = new DispatcherTimer(_refreshInterval, DispatcherPriority.Background, OnRefresh);
+
+        // Before any control of the window: a focused button would take Space for itself.
+        AddHandler(KeyDownEvent, OnPlayerKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnPlayerKeyUp, RoutingStrategies.Tunnel);
     }
 
     /// <inheritdoc />
@@ -54,12 +60,20 @@ public partial class RecordWindow : Window
         if (_view is not null)
         {
             _view.PropertyChanged -= OnViewChanged;
+            if (_view.Player is { } player)
+            {
+                player.SyncRequested -= OnSyncRequested;
+            }
         }
 
         _view = DataContext as RecordViewModel;
         if (_view is not null)
         {
             _view.PropertyChanged += OnViewChanged;
+            if (_view.Player is { } player)
+            {
+                player.SyncRequested += OnSyncRequested;
+            }
         }
     }
 
@@ -80,6 +94,10 @@ public partial class RecordWindow : Window
         if (_view is not null)
         {
             _view.PropertyChanged -= OnViewChanged;
+            if (_view.Player is { } player)
+            {
+                player.SyncRequested -= OnSyncRequested;
+            }
         }
 
         base.OnClosed(e);
@@ -94,6 +112,60 @@ public partial class RecordWindow : Window
     {
         _view?.Player?.Refresh();
         _view?.FollowPlayer();
+    }
+
+    /// <summary>
+    /// Plays or pauses the sound on Space and jumps ten seconds back and forward on the arrows, unless a text is being
+    /// typed or corrected, or a list is chosen from: there the keys do what they always do.
+    /// </summary>
+    /// <param name="sender">The window.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnPlayerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_view?.Player is not { } player)
+        {
+            return;
+        }
+
+        var command = ActionOf(e) switch
+        {
+            PlayerKeyAction.TogglePlay => player.TogglePlayCommand,
+            PlayerKeyAction.Back => player.BackCommand,
+            PlayerKeyAction.Forward => player.ForwardCommand,
+            _ => null,
+        };
+        if (command is null)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        command.Execute(null);
+    }
+
+    /// <summary>
+    /// Keeps the release of a key of the player from the focused control: a button clicks when Space is released.
+    /// </summary>
+    /// <param name="sender">The window.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnPlayerKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (_view?.Player is not null && ActionOf(e) is not null)
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Tells what a key does to the player now: nothing while a text is typed or corrected, or a list is chosen from.
+    /// </summary>
+    /// <param name="e">The event arguments of the key.</param>
+    /// <returns>The action, or <see langword="null"/>.</returns>
+    private PlayerKeyAction? ActionOf(KeyEventArgs e)
+    {
+        var editing = _view?.IsEditing == true || PlayerKeys.IsEditing(FocusManager?.GetFocusedElement());
+
+        return PlayerKeys.Map(e.Key, e.KeyModifiers, editing);
     }
 
     /// <summary>
@@ -122,6 +194,33 @@ public partial class RecordWindow : Window
         {
             ShowEditing(_view.IsEditing);
         }
+    }
+
+    /// <summary>
+    /// Brings the text to the moment of the player: marks the phrase said there and places it in the middle of the view.
+    /// Once the phrase is in view again, the text follows the sound by itself as it plays.
+    /// </summary>
+    /// <param name="sender">The player.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnSyncRequested(object? sender, EventArgs e)
+    {
+        if (_view?.Synchronize() is not { } phrase)
+        {
+            return;
+        }
+
+        _shownPhrase = phrase;
+
+        // The marks are laid out on the next pass.
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (TextMarks.RangeBounds(TextView, phrase) is { } bounds)
+                {
+                    TextScroll.Offset = TextScroll.Offset.WithY(PrompterScroll.Center(bounds, TextScroll.Viewport.Height, TextScroll.Extent.Height));
+                }
+            },
+            DispatcherPriority.Loaded);
     }
 
     /// <summary>
@@ -297,6 +396,19 @@ public partial class RecordWindow : Window
         if (_view?.IsEditing == true)
         {
             _view.CancelCorrectionCommand.Execute(null);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the name typed for a voice when its field is left.
+    /// </summary>
+    /// <param name="sender">The field of the name.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnSpeakerLostFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: SpeakerItemViewModel speaker })
+        {
+            speaker.CommitCommand.Execute(null);
         }
     }
 

@@ -173,7 +173,7 @@ public sealed class SqliteTranscriptHistoryTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE corrections; ALTER TABLE records DROP COLUMN kind; PRAGMA user_version = 4;";
+            command.CommandText = "DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; DROP TABLE corrections; ALTER TABLE records DROP COLUMN kind; PRAGMA user_version = 4;";
             command.ExecuteNonQuery();
         }
 
@@ -241,6 +241,79 @@ public sealed class SqliteTranscriptHistoryTests : IDisposable
     }
 
     /// <summary>
+    /// The voices of a record are kept: the voice of every fragment and the names of the voices.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Voices_AreKeptWithTheRecord()
+    {
+        var history = new SqliteTranscriptHistory(File);
+        var transcript = Voiced();
+
+        var id = await history.AddAsync(transcript, null, CancellationToken.None);
+        var found = await history.FindAsync(id, CancellationToken.None);
+
+        found!.Segments.Should().Equal(transcript.Segments);
+        found.Speakers.Should().Equal("Voice 1", "Voice 2");
+        found.Text.Should().Be("[Voice 1]: Are you sure?" + Environment.NewLine + "[Voice 2]: Absolutely!");
+        (await history.ListAsync(CancellationToken.None)).Single().Preview.Should().StartWith("[Voice 1]: Are you sure?");
+    }
+
+    /// <summary>
+    /// A renamed voice keeps its new name, clean, and the beginning of the text in the list follows it.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task RenameSpeaker_KeepsTheCleanName()
+    {
+        var history = new SqliteTranscriptHistory(File);
+        var id = await history.AddAsync(Voiced(), null, CancellationToken.None);
+
+        (await history.RenameSpeakerAsync(id, 0, "  Anna\n Petrova ", CancellationToken.None)).Should().BeTrue();
+
+        (await new SqliteTranscriptHistory(File).FindAsync(id, CancellationToken.None))!.Speakers.Should().Equal("Anna Petrova", "Voice 2");
+        (await history.ListAsync(CancellationToken.None)).Single().Preview.Should().StartWith("[Anna Petrova]: Are you sure?");
+    }
+
+    /// <summary>
+    /// A voice the record does not have, or a record that is not there, is not renamed; an empty name is refused.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task RenameSpeaker_OfAMissingVoice_ReturnsFalse()
+    {
+        var history = new SqliteTranscriptHistory(File);
+        var id = await history.AddAsync(Voiced(), null, CancellationToken.None);
+
+        (await history.RenameSpeakerAsync(id, 5, "Anna", CancellationToken.None)).Should().BeFalse();
+        (await history.RenameSpeakerAsync(id + 1, 0, "Anna", CancellationToken.None)).Should().BeFalse();
+        await history.Invoking(h => h.RenameSpeakerAsync(id, 0, " \n ", CancellationToken.None)).Should().ThrowAsync<ArgumentException>();
+    }
+
+    /// <summary>
+    /// A file of version 7, from before the voices, is brought up to date: its records have no voices and read as before.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task FileOfVersion7_IsUpgraded_WithoutVoices()
+    {
+        var id = await new SqliteTranscriptHistory(File).AddAsync(Transcript("talk.wav", DateTimeOffset.UnixEpoch, "One.", "Two."), null, CancellationToken.None);
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = File, Pooling = false }.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; PRAGMA user_version = 7;";
+            command.ExecuteNonQuery();
+        }
+
+        var found = await new SqliteTranscriptHistory(File).FindAsync(id, CancellationToken.None);
+
+        found!.Speakers.Should().BeEmpty();
+        found.Segments.Should().OnlyContain(s => s.Speaker == null);
+        found.Text.Should().Be("One." + Environment.NewLine + "Two.");
+    }
+
+    /// <summary>
     /// A file written by a newer build is not touched: the failure says so in the language of the user.
     /// </summary>
     /// <returns>A task that completes with the test.</returns>
@@ -274,6 +347,24 @@ public sealed class SqliteTranscriptHistoryTests : IDisposable
         var segments = texts.Select((t, i) => new TranscriptSegment(TimeSpan.FromSeconds(i * 2), TimeSpan.FromSeconds((i + 1) * 2), t)).ToList();
 
         return new Transcript(Path.Combine("C:", "media", name), "Whisper Large v3 Turbo Q8", "RTX 4070", "ru", createdAt, segments);
+    }
+
+    /// <summary>
+    /// Creates a transcript of two voices, a fragment each.
+    /// </summary>
+    /// <returns>The transcript.</returns>
+    private static Transcript Voiced()
+    {
+        var segments = new[]
+        {
+            new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), " Are you sure?", 0),
+            new TranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), " Absolutely!", 1),
+        };
+
+        return new Transcript(Path.Combine("C:", "media", "talk.mp4"), "Whisper Small", "CPU", "en", DateTimeOffset.UnixEpoch, segments)
+        {
+            Speakers = ["Voice 1", "Voice 2"],
+        };
     }
 
     /// <summary>

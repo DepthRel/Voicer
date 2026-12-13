@@ -35,4 +35,9 @@ public enum WorkerErrorCode
     /// The compute devices could not be listed.
     /// </summary>
     DeviceProbeFailed,
+
+    /// <summary>
+    /// The models that tell the speakers apart could not be loaded.
+    /// </summary>
+    SpeakerModelLoadFailed,
 }

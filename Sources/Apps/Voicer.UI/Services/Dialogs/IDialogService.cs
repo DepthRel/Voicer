@@ -53,4 +53,11 @@ public interface IDialogService
     /// <param name="path">The folder; it is created when it is missing.</param>
     /// <returns><see langword="true"/> when the system opened it.</returns>
     Task<bool> OpenFolderAsync(string path);
+
+    /// <summary>
+    /// Opens an address in the browser of the system.
+    /// </summary>
+    /// <param name="address">The address, HTTPS.</param>
+    /// <returns><see langword="true"/> when the system opened it.</returns>
+    Task<bool> OpenLinkAsync(Uri address);
 }

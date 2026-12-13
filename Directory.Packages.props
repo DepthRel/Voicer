@@ -27,6 +27,14 @@
   </ItemGroup>
 
   <!--
+    Telling the speakers apart: sherpa-onnx (Apache-2.0) with its bundled ONNX Runtime (MIT), on the processor, in the
+    worker process only.
+  -->
+  <ItemGroup Label="Speakers">
+    <PackageVersion Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
+  </ItemGroup>
+
+  <!--
     The database of the history in the data folder: the ADO.NET provider of SQLite (MIT) with its bundled native SQLite
     (public domain) through SQLitePCLRaw (Apache-2.0).
   -->

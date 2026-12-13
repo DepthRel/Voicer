@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What a process takes from the computer that .NET does not tell: the memory of the video cards, read from the
+    performance counters of Windows (pdh.dll) and from the DRM statistics of Linux (/proc/<pid>/fdinfo). The functions of
+    pdh.dll are bound here, so no package is needed.
+  -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Voicer.Core\Voicer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Voicer.Diagnostics.Tests" />
+  </ItemGroup>
+
+</Project>

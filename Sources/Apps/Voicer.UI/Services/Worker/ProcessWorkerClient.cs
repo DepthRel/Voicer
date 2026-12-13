@@ -3,10 +3,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Voicer.Core.Devices;
+using Voicer.Core.Diagnostics;
 using Voicer.Core.Enums;
 using Voicer.Core.Protocol;
 using Voicer.Core.Transcripts;
 using Voicer.Localization;
+using Voicer.Speech.Speakers;
 
 namespace Voicer.UI.Services.Worker;
 
@@ -22,12 +24,20 @@ public sealed class ProcessWorkerClient : IWorkerClient
     private readonly WorkerLaunch _launch;
 
     /// <summary>
+    /// Follows the worker of a recognition while it runs, so what it takes from the computer can be shown, or
+    /// <see langword="null"/>.
+    /// </summary>
+    private readonly IProcessTracker? _tracker;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="ProcessWorkerClient"/> class.
     /// </summary>
     /// <param name="launch">How the worker is started.</param>
-    public ProcessWorkerClient(WorkerLaunch launch)
+    /// <param name="tracker">Follows the worker of a recognition while it runs, or <see langword="null"/>.</param>
+    public ProcessWorkerClient(WorkerLaunch launch, IProcessTracker? tracker = null)
     {
         _launch = launch ?? throw new ArgumentNullException(nameof(launch));
+        _tracker = tracker;
     }
 
     /// <inheritdoc />
@@ -54,6 +64,7 @@ public sealed class ProcessWorkerClient : IWorkerClient
         string audioPath,
         int deviceIndex,
         string? detectorPath,
+        SpeakerSearch? speakers,
         IProgress<WorkerEvent>? progress,
         CancellationToken cancellationToken)
     {
@@ -74,6 +85,17 @@ public sealed class ProcessWorkerClient : IWorkerClient
             command = [.. command, WorkerProtocol.DETECTOR_OPTION, Path.GetFullPath(detectorPath)];
         }
 
+        if (speakers is not null)
+        {
+            command =
+            [
+                .. command,
+                WorkerProtocol.SEGMENTATION_OPTION, Path.GetFullPath(speakers.SegmentationPath),
+                WorkerProtocol.EMBEDDING_OPTION, Path.GetFullPath(speakers.EmbeddingPath),
+                WorkerProtocol.SPEAKERS_OPTION, speakers.Count.ToString(CultureInfo.InvariantCulture),
+            ];
+        }
+
         await RunAsync(
             command,
             e =>
@@ -91,7 +113,8 @@ public sealed class ProcessWorkerClient : IWorkerClient
                         break;
                 }
             },
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            tracked: true).ConfigureAwait(false);
 
         return new WorkerTranscription(segments, language);
     }
@@ -102,8 +125,9 @@ public sealed class ProcessWorkerClient : IWorkerClient
     /// <param name="command">The command and its options.</param>
     /// <param name="onEvent">Receives the events of the worker.</param>
     /// <param name="cancellationToken">Ends the worker.</param>
+    /// <param name="tracked">Whether the worker is followed while it runs: a recognition is, a short question is not.</param>
     /// <returns>A task that completes when the worker ended successfully.</returns>
-    private async Task RunAsync(IReadOnlyList<string> command, Action<WorkerEvent> onEvent, CancellationToken cancellationToken)
+    private async Task RunAsync(IReadOnlyList<string> command, Action<WorkerEvent> onEvent, CancellationToken cancellationToken, bool tracked = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -124,6 +148,7 @@ public sealed class ProcessWorkerClient : IWorkerClient
 
         using var process = new Process { StartInfo = start };
         process.Start();
+        using var tracking = tracked ? _tracker?.Track(process) : null;
 
         var session = new WorkerSession(onEvent);
         string? lastLogLine = null;

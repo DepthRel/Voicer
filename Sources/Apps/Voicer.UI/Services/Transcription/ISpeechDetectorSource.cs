@@ -1,23 +1,13 @@
 namespace Voicer.UI.Services.Transcription;
 
 /// <summary>
-/// Gives a recognition the file of the detector of speech, downloading it first when it is not there yet (a model
-/// downloaded before the detector came with the models).
+/// The detector of speech: it finds where people speak, so the recognition does not hear made-up phrases in silence and
+/// noise. It comes with the first Whisper model and can be downloaded in the settings by itself.
 /// </summary>
-public interface ISpeechDetectorSource
+public interface ISpeechDetectorSource : IModelPackage
 {
     /// <summary>
-    /// Gets a value indicating whether the detector is on this computer already.
+    /// Gets the file of the detector; it is there when <see cref="IModelPackage.IsReady"/> is <see langword="true"/>.
     /// </summary>
-    bool IsReady { get; }
-
-    /// <summary>
-    /// Makes the detector ready.
-    /// </summary>
-    /// <param name="cancellationToken">Stops the download.</param>
-    /// <returns>The file of the detector.</returns>
-    /// <exception cref="HttpRequestException">The detector could not be downloaded.</exception>
-    /// <exception cref="IOException">The file could not be written.</exception>
-    /// <exception cref="InvalidDataException">The downloaded file is not the pinned one.</exception>
-    Task<string> PrepareAsync(CancellationToken cancellationToken);
+    string File { get; }
 }

@@ -78,6 +78,17 @@ public interface ITranscriptHistory
     Task<bool> SaveCorrectionsAsync(long id, IReadOnlyList<TextCorrection> corrections, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gives a voice of a record a new name; the beginning of the text in the list follows it.
+    /// </summary>
+    /// <param name="id">The identifier of the record.</param>
+    /// <param name="speaker">The number of the voice.</param>
+    /// <param name="name">The new name; it is cleaned (<see cref="Speakers.SpeakerNames.Clean"/>).</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    /// <returns><see langword="true"/> when the record is there and has that voice.</returns>
+    /// <exception cref="ArgumentException">Nothing is left of the name once it is cleaned.</exception>
+    Task<bool> RenameSpeakerAsync(long id, int speaker, string name, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Deletes a record with everything that belongs to it; the deleted data is overwritten, not only forgotten.
     /// </summary>
     /// <param name="id">The identifier of the record.</param>

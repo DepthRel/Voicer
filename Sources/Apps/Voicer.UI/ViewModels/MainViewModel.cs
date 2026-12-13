@@ -39,6 +39,20 @@ public sealed partial class MainViewModel : ObservableObject
     private HistoryViewModel? _history;
 
     /// <summary>
+    /// Initializes a new instance of the <see cref="MainViewModel"/> class.
+    /// </summary>
+    /// <param name="update">The new versions of Voicer, offered in the tab strip.</param>
+    public MainViewModel(UpdateViewModel update)
+    {
+        Update = update ?? throw new ArgumentNullException(nameof(update));
+    }
+
+    /// <summary>
+    /// Gets the new versions of Voicer: the tab strip offers a newer one as a link.
+    /// </summary>
+    public UpdateViewModel Update { get; }
+
+    /// <summary>
     /// Gets the page of the Transcription tab.
     /// </summary>
     public TranscriptionViewModel Transcription => _transcription ?? throw new InvalidOperationException("The pages are not attached.");
@@ -127,6 +141,26 @@ public sealed partial class MainViewModel : ObservableObject
         {
             model.Refresh();
         }
+    }
+
+    /// <summary>
+    /// Reads again what a running recognition and a running generation take from the computer.
+    /// </summary>
+    /// <returns>A task that completes when the readings are shown.</returns>
+    public Task RefreshMetersAsync()
+    {
+        return Task.WhenAll(Transcription.Meter.RefreshAsync(), Generation.Meter.RefreshAsync());
+    }
+
+    /// <summary>
+    /// Opens the settings at a place and lights it up: a page leads the user there when something it needs is not
+    /// downloaded or not chosen.
+    /// </summary>
+    /// <param name="section">The place of the settings.</param>
+    public void ShowSettings(SettingsSection section)
+    {
+        SelectTab(TabKey.Settings);
+        Settings.Highlight(section);
     }
 
     /// <summary>

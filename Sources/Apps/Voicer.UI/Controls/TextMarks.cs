@@ -8,8 +8,10 @@ namespace Voicer.UI.Controls;
 
 /// <summary>
 /// Shows a <see cref="MarkedText"/> in a <see cref="TextBlock"/> (or a <see cref="SelectableTextBlock"/>): the found
-/// words bold in the accent colour on a soft accent ground, the found passage on the same ground, the phrase being said
-/// on a stronger one in the primary text colour, the corrected places underlined in the colour of success. Set
+/// words bold in the accent colour on a soft accent ground, the found passage on the same ground, the corrected places
+/// underlined in the colour of success. The phrase being said is marked like a prompter: dark text on a warm marker, apart
+/// from the blue of a selection, so the eye finds it at once, with the text already said a little dimmed; its weight stays,
+/// so the lines never wrap anew as it moves. Set
 /// <c>controls:TextMarks.Source</c> instead of the text of the block.
 /// </summary>
 public static class TextMarks
@@ -20,14 +22,20 @@ public static class TextMarks
     private const string GROUND_BRUSH = "AccentSubtleBrush";
 
     /// <summary>
-    /// The key of the brush of the ground of the phrase being said, stronger than the other marks.
+    /// The key of the brush of the ground of the phrase being said: a solid warm marker, far stronger than the other marks
+    /// and unlike the blue of a selection.
     /// </summary>
-    private const string PHRASE_BRUSH = "AccentStrongBrush";
+    private const string PHRASE_BRUSH = "PrompterBrush";
 
     /// <summary>
-    /// The key of the brush of the text of the phrase being said.
+    /// The key of the brush of the text of the phrase being said, on its marker.
     /// </summary>
-    private const string PHRASE_TEXT_BRUSH = "TextPrimaryBrush";
+    private const string PHRASE_TEXT_BRUSH = "OnPrompterBrush";
+
+    /// <summary>
+    /// The key of the brush of the text already said, before the phrase being said.
+    /// </summary>
+    private const string SAID_TEXT_BRUSH = "TextSecondaryBrush";
 
     /// <summary>
     /// The key of the brush of the found words.
@@ -148,6 +156,7 @@ public static class TextMarks
         var ground = Brush(GROUND_BRUSH);
         var phraseGround = Brush(PHRASE_BRUSH);
         var phraseText = Brush(PHRASE_TEXT_BRUSH);
+        var saidText = Brush(SAID_TEXT_BRUSH);
         var accent = Brush(WORD_BRUSH);
         var corrected = Brush(CORRECTION_BRUSH);
         var corrections = source.Corrections ?? [];
@@ -168,20 +177,30 @@ public static class TextMarks
                 run.Background = phraseGround;
                 run.Foreground = phraseText;
             }
-            else if (inPassage || inWord)
+            else
             {
-                run.Background = ground;
+                if (source.Phrase is { } phrase && to <= phrase.Start)
+                {
+                    run.Foreground = saidText;
+                }
+
+                if (inPassage || inWord)
+                {
+                    run.Background = ground;
+                }
             }
 
+            // On the marker of the phrase the colours of the other marks would not be seen: they keep their weight
+            // and their line, and the dark text of the phrase.
             if (inWord)
             {
                 run.FontWeight = FontWeight.SemiBold;
-                run.Foreground = accent;
+                run.Foreground = inPhrase ? phraseText : accent;
             }
 
             if (inCorrection)
             {
-                run.Foreground = corrected;
+                run.Foreground = inPhrase ? phraseText : corrected;
                 run.TextDecorations = TextDecorations.Underline;
             }
 

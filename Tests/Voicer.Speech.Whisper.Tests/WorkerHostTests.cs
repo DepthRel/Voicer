@@ -5,6 +5,7 @@ using Voicer.Core.Devices;
 using Voicer.Core.Enums;
 using Voicer.Core.Protocol;
 using Voicer.Core.Transcripts;
+using Voicer.Speech.Speakers;
 using Voicer.Speech.Whisper.Devices;
 using Voicer.Speech.Whisper.Engine;
 using Voicer.Speech.Whisper.Worker;
@@ -69,7 +70,7 @@ public sealed class WorkerHostTests : IDisposable
     public async Task Transcribe_WritesTheRecognition()
     {
         var segment = new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Hello");
-        _engine.TranscribeAsync(_file, _file, 1, null, Arg.Any<ITranscriptionListener>(), Arg.Any<CancellationToken>())
+        _engine.TranscribeAsync(_file, _file, 1, null, null, Arg.Any<ITranscriptionListener>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 var listener = call.Arg<ITranscriptionListener>();
@@ -96,7 +97,7 @@ public sealed class WorkerHostTests : IDisposable
     [Fact]
     public async Task Transcribe_ReportsAModelThatDoesNotLoad()
     {
-        _engine.TranscribeAsync(default!, default!, default, default, default!, default).ReturnsForAnyArgs(Task.FromException<string?>(new ModelLoadException("no memory")));
+        _engine.TranscribeAsync(default!, default!, default, default, default, default!, default).ReturnsForAnyArgs(Task.FromException<string?>(new ModelLoadException("no memory")));
 
         var code = await Host().RunAsync(Transcribe(), CancellationToken.None);
 
@@ -115,7 +116,67 @@ public sealed class WorkerHostTests : IDisposable
 
         code.Should().Be(WorkerHost.EXIT_FAILED);
         Events().Single().Error.Should().Be(WorkerErrorCode.ModelNotFound);
-        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default!, default, default, default!, default);
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default!, default, default, default, default!, default);
+    }
+
+    /// <summary>
+    /// A recognition that tells the speakers apart passes the models and the count to the engine, and writes the search
+    /// for the voices and the voice of every piece.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Transcribe_WithSpeakers_WritesTheSearchAndTheVoices()
+    {
+        var segment = new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Hello", 1);
+        var search = new SpeakerSearch(_file, _file, 2);
+        _engine.TranscribeAsync(_file, _file, 1, null, search, Arg.Any<ITranscriptionListener>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var listener = call.Arg<ITranscriptionListener>();
+                listener.FindingSpeakers(140);
+                listener.ModelLoaded();
+                listener.Segment(segment);
+
+                return Task.FromResult<string?>("en");
+            });
+
+        var code = await Host().RunAsync([.. Transcribe(), "--segmentation", _file, "--embedding", _file, "--speakers", "2"], CancellationToken.None);
+
+        code.Should().Be(WorkerHost.EXIT_OK);
+        Events().Select(e => e.Kind).Should().Equal(
+            WorkerEventKind.FindingSpeakers, WorkerEventKind.ModelLoaded, WorkerEventKind.Segment, WorkerEventKind.Done);
+        Events()[0].Percent.Should().Be(100);
+        Events()[2].Segment!.Speaker.Should().Be(1);
+    }
+
+    /// <summary>
+    /// A missing model of the speakers is refused before the engine starts.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Transcribe_RefusesAMissingSpeakerModel()
+    {
+        var code = await Host().RunAsync([.. Transcribe(), "--segmentation", _file, "--embedding", _file + ".missing"], CancellationToken.None);
+
+        code.Should().Be(WorkerHost.EXIT_FAILED);
+        Events().Single().Error.Should().Be(WorkerErrorCode.ModelNotFound);
+        await _engine.DidNotReceiveWithAnyArgs().TranscribeAsync(default!, default!, default, default, default, default!, default);
+    }
+
+    /// <summary>
+    /// Models of the speakers that cannot be loaded are named as such.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Transcribe_ReportsSpeakerModelsThatDoNotLoad()
+    {
+        _engine.TranscribeAsync(default!, default!, default, default, default, default!, default)
+            .ReturnsForAnyArgs(Task.FromException<string?>(new SpeakerDetectorException("broken")));
+
+        var code = await Host().RunAsync(Transcribe(), CancellationToken.None);
+
+        code.Should().Be(WorkerHost.EXIT_FAILED);
+        Events().Single().Error.Should().Be(WorkerErrorCode.SpeakerModelLoadFailed);
     }
 
     /// <summary>
@@ -125,7 +186,7 @@ public sealed class WorkerHostTests : IDisposable
     [Fact]
     public async Task Transcribe_EndsQuietlyWhenCancelled()
     {
-        _engine.TranscribeAsync(default!, default!, default, default, default!, default).ThrowsAsyncForAnyArgs(new OperationCanceledException());
+        _engine.TranscribeAsync(default!, default!, default, default, default, default!, default).ThrowsAsyncForAnyArgs(new OperationCanceledException());
 
         var code = await Host().RunAsync(Transcribe(), CancellationToken.None);
 

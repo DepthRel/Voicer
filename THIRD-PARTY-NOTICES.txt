@@ -30,6 +30,12 @@ Microsoft.Data.Sqlite                       MIT            .NET Foundation and C
 SQLitePCLRaw (bundle_e_sqlite3, core,       Apache-2.0     SourceGear, LLC — github.com/ericsink/SQLitePCL.raw
   provider, lib.e_sqlite3)
 SQLite (the native e_sqlite3 library)       Public domain  D. Richard Hipp and the SQLite developers — sqlite.org
+sherpa-onnx 2.0.4 (org.k2fsa.sherpa.onnx    Apache-2.0     Xiaomi Corporation and the Next-gen Kaldi team —
+  and its runtime packages, native                         github.com/k2-fsa/sherpa-onnx; tells the speakers apart
+  sherpa-onnx-c-api library)                               in the worker process
+ONNX Runtime (the native onnxruntime        MIT            Microsoft Corporation — github.com/microsoft/onnxruntime
+  library inside the sherpa-onnx
+  runtime packages)
 OpenAL Soft 1.23.1 (soft_oal.dll,           LGPL-2.0-or-  Chris Robinson and contributors — github.com/kcat/openal-soft;
   libopenal; through the package            later          the library is loaded dynamically and can be replaced; its
   Silk.NET.OpenAL.Soft.Native)                             source code is at github.com/kcat/openal-soft/tree/1.23.1.
@@ -46,6 +52,15 @@ Whisper models large-v3, large-v3-turbo,    MIT            OpenAI (weights, gith
 Silero VAD 6.2.0, the detector of speech    MIT            Silero Team — github.com/snakers4/silero-vad; converted to
   (ggml-silero-v6.2.0.bin), downloaded                     the ggml format by the whisper.cpp authors —
   with the first Whisper model                             huggingface.co/ggml-org/whisper-vad
+pyannote segmentation 3.0 (ONNX), finds     MIT            CNRS (Hervé Bredin) — huggingface.co/pyannote/segmentation-3.0;
+  where and how many people speak;                         exported to ONNX by the sherpa-onnx authors —
+  downloaded with the first recognition                    huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0
+  that tells the speakers apart
+3D-Speaker ERes2Net VoxCeleb (ONNX), the    Apache-2.0     Alibaba (Tongyi Lab, 3D-Speaker) — github.com/modelscope/
+  model of voice prints; downloaded with                   3D-Speaker, modelscope.cn/models/iic/speech_eres2net_sv_en_
+  the segmentation model above                             voxceleb_16k; exported to ONNX by the sherpa-onnx authors —
+                                                           github.com/k2-fsa/sherpa-onnx/releases (speaker-recongition-
+                                                           models)
 FFmpeg 9.0.2 "essentials" build (Windows)   GPL-3.0        The FFmpeg developers — ffmpeg.org; build by Gyan Doshi —
                                                            github.com/GyanD/codexffmpeg. The license text is put next to
                                                            the program (Data/Tools/FFmpeg/LICENSE.txt); the source code
@@ -125,8 +140,8 @@ The Inter font is licensed under the SIL Open Font License, Version 1.1; the ful
 https://openfontlicense.org/open-font-license-official-text/ and in the Inter repository (github.com/rsms/inter).
 
 
-Apache License 2.0 (SQLitePCLRaw, the LLVM OpenMP runtime, Qwen3-TTS, Kokoro, Qwen3)
-----------------------------------------------------------------------------
+Apache License 2.0 (SQLitePCLRaw, sherpa-onnx, the LLVM OpenMP runtime, Qwen3-TTS, Kokoro, Qwen3, 3D-Speaker)
+-------------------------------------------------------------------------------------------------------------
 
 Apache License
 Version 2.0, January 2004

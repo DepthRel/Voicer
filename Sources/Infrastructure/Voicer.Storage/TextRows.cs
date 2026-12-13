@@ -16,12 +16,18 @@ internal static class TextRows
     /// <param name="connection">An open connection.</param>
     /// <param name="transaction">The transaction the reading belongs to, or <see langword="null"/>.</param>
     /// <param name="recordId">The identifier of the record.</param>
+    /// <param name="withSpeakers">
+    /// Whether the voices of the fragments are read too; <see langword="false"/> for the upgrades of the schema that run
+    /// before the fragments had voices.
+    /// </param>
     /// <returns>The fragments.</returns>
-    internal static List<TranscriptSegment> ReadSegments(SqliteConnection connection, SqliteTransaction? transaction, long recordId)
+    internal static List<TranscriptSegment> ReadSegments(SqliteConnection connection, SqliteTransaction? transaction, long recordId, bool withSpeakers = true)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT start_ms, end_ms, text FROM segments WHERE record_id = $id ORDER BY position;";
+        command.CommandText = withSpeakers
+            ? "SELECT start_ms, end_ms, text, speaker FROM segments WHERE record_id = $id ORDER BY position;"
+            : "SELECT start_ms, end_ms, text FROM segments WHERE record_id = $id ORDER BY position;";
         command.Parameters.AddWithValue("$id", recordId);
 
         var segments = new List<TranscriptSegment>();
@@ -31,7 +37,8 @@ internal static class TextRows
             segments.Add(new TranscriptSegment(
                 TimeSpan.FromMilliseconds(reader.GetInt64(0)),
                 TimeSpan.FromMilliseconds(reader.GetInt64(1)),
-                reader.GetString(2)));
+                reader.GetString(2),
+                withSpeakers && !reader.IsDBNull(3) ? reader.GetInt32(3) : null));
         }
 
         return segments;

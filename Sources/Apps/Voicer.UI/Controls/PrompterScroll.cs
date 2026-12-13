@@ -53,6 +53,18 @@ public static class PrompterScroll
     }
 
     /// <summary>
+    /// Gives the offset that places an area in the middle of the view, as far as the text lets it.
+    /// </summary>
+    /// <param name="place">The area, in the coordinates of the text.</param>
+    /// <param name="viewport">The height of the view.</param>
+    /// <param name="extent">The height of the whole text.</param>
+    /// <returns>The offset.</returns>
+    public static double Center(Rect place, double viewport, double extent)
+    {
+        return Math.Clamp(place.Center.Y - (viewport / 2), 0, Math.Max(0, extent - viewport));
+    }
+
+    /// <summary>
     /// Tells whether an area of the text is wholly in view.
     /// </summary>
     /// <param name="area">The area.</param>

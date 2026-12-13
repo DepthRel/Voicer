@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Voicer.Core.Diagnostics;
 using Voicer.Core.Synthesis;
 using Voicer.Localization;
 using Voicer.Speech.Llama.Servers;
@@ -35,16 +36,23 @@ public sealed class LlamaTtsSynthesizer : ISpeechSynthesizer
     private readonly bool _isMacOS;
 
     /// <summary>
+    /// Follows every llama-tts while it runs, so what it takes from the computer can be shown, or <see langword="null"/>.
+    /// </summary>
+    private readonly IProcessTracker? _tracker;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="LlamaTtsSynthesizer"/> class.
     /// </summary>
     /// <param name="locator">The locator of llama.cpp.</param>
     /// <param name="store">The store of the voice models.</param>
     /// <param name="isMacOS">Whether the system is macOS; the system it runs on by default.</param>
-    public LlamaTtsSynthesizer(ILlamaCppLocator locator, IVoiceModelStore store, bool? isMacOS = null)
+    /// <param name="tracker">Follows every llama-tts while it runs, or <see langword="null"/>.</param>
+    public LlamaTtsSynthesizer(ILlamaCppLocator locator, IVoiceModelStore store, bool? isMacOS = null, IProcessTracker? tracker = null)
     {
         _locator = locator ?? throw new ArgumentNullException(nameof(locator));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _isMacOS = isMacOS ?? OperatingSystem.IsMacOS();
+        _tracker = tracker;
     }
 
     /// <inheritdoc />
@@ -99,7 +107,7 @@ public sealed class LlamaTtsSynthesizer : ISpeechSynthesizer
     /// <param name="log">Receives the last lines of its output.</param>
     /// <param name="cancellationToken">Ends the program at once.</param>
     /// <returns>The exit code of the program.</returns>
-    private static async Task<int> RunAsync(string program, IReadOnlyList<string> arguments, Queue<string> log, CancellationToken cancellationToken)
+    private async Task<int> RunAsync(string program, IReadOnlyList<string> arguments, Queue<string> log, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(program)
         {
@@ -127,6 +135,7 @@ public sealed class LlamaTtsSynthesizer : ISpeechSynthesizer
 
         // On Windows the process ends with the application, however the application ends.
         ChildProcessJob.Attach(process);
+        using var tracking = _tracker?.Track(process);
 
         var readers = new[] { Collect(process.StandardOutput, log), Collect(process.StandardError, log) };
         try

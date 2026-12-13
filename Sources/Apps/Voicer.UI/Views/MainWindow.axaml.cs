@@ -43,12 +43,18 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Reads the models in memory again.
+    /// Reads the models in memory again, and what a running recognition or generation takes; asks the project page about
+    /// a new version when it is time.
     /// </summary>
     /// <param name="sender">The timer.</param>
     /// <param name="e">The event arguments.</param>
-    private void OnModelsTick(object? sender, EventArgs e)
+    private async void OnModelsTick(object? sender, EventArgs e)
     {
-        (DataContext as MainViewModel)?.RefreshLoadedModels();
+        if (DataContext is MainViewModel main)
+        {
+            main.Update.CheckIfDue();
+            main.RefreshLoadedModels();
+            await main.RefreshMetersAsync();
+        }
     }
 }

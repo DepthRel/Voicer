@@ -5,6 +5,7 @@
              xmlns:items="using:Voicer.UI.ViewModels.Items"
              xmlns:models="using:Voicer.Core.Models"
              xmlns:controls="using:Voicer.UI.Controls"
+             xmlns:enums="using:Voicer.UI.Enums"
              x:Class="Voicer.UI.Views.Pages.TranscriptionView"
              x:DataType="vm:TranscriptionViewModel">
 
@@ -23,11 +24,22 @@
           <SelectableTextBlock Grid.Column="1" Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <Button Grid.Column="2" Classes="outline" Margin="8,0,0,0" Padding="10,4" MinHeight="28" VerticalAlignment="Center"
                   IsVisible="{Binding CanFixInSettings}"
-                  Content="{loc:Loc Transcription.OpenSettings}" Command="{Binding OpenSettingsCommand}" />
+                  Content="{loc:Loc Transcription.OpenSettings}" Command="{Binding FixInSettingsCommand}" />
           <Button Grid.Column="3" Classes="icon" Padding="4" Margin="8,0,0,0" VerticalAlignment="Center"
                   Command="{Binding DismissErrorCommand}" ToolTip.Tip="{loc:Loc Common.Hide}">
             <controls:IconView Classes="small" IconKey="Icon.X" />
           </Button>
+        </Grid>
+      </Border>
+
+      <!-- What the page needs and is not installed: said before the user tries, with the way to the settings. -->
+      <Border Classes="banner warning" IsVisible="{Binding IsFfmpegMissing}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <controls:IconView IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" Margin="0,0,10,0" VerticalAlignment="Top" />
+          <TextBlock Grid.Column="1" Text="{loc:Loc Transcription.FfmpegMissing}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="outline" Margin="8,0,0,0" Padding="10,4" MinHeight="28" VerticalAlignment="Center"
+                  Content="{loc:Loc Transcription.OpenSettings}"
+                  Command="{Binding OpenSettingsCommand}" CommandParameter="{x:Static enums:SettingsSection.Ffmpeg}" />
         </Grid>
       </Border>
 
@@ -84,9 +96,9 @@
         </Panel>
       </Border>
 
-      <!-- 2. The model and the device. -->
+      <!-- 2. The model and the device, then whether the speakers are told apart and how many there are. -->
       <Border Classes="card">
-        <Grid ColumnDefinitions="*,20,*" RowDefinitions="Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,20,*" RowDefinitions="Auto,Auto,Auto,Auto">
           <TextBlock Classes="field-label" Text="{loc:Loc Transcription.Model}" />
           <ComboBox Grid.Row="1"
                     ItemsSource="{Binding Models}"
@@ -104,9 +116,20 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0" IsVisible="{Binding !HasModels}">
-            <TextBlock Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Loc Transcription.NoModelsHint}" />
-            <Button Classes="outline" Padding="10,3" MinHeight="26" Content="{loc:Loc Transcription.OpenSettings}" Command="{Binding OpenSettingsCommand}" />
+            <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" />
+            <TextBlock Classes="warning" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Loc Transcription.NoModelsHint}" />
+            <Button Classes="outline" Padding="10,3" MinHeight="26" Content="{loc:Loc Transcription.OpenSettings}"
+                    Command="{Binding OpenSettingsCommand}" CommandParameter="{x:Static enums:SettingsSection.SpeechModels}" />
           </StackPanel>
+
+          <!-- A model is there, the detector of speech is not: the recognition runs without it, and says what it costs. -->
+          <Grid Grid.Row="2" Grid.ColumnSpan="3" ColumnDefinitions="Auto,*,Auto" Margin="0,10,0,0" IsVisible="{Binding IsDetectorMissing}">
+            <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Classes="warning" VerticalAlignment="Center" TextWrapping="Wrap" Text="{loc:Loc Transcription.NoDetectorHint}" />
+            <Button Grid.Column="2" Classes="outline" Padding="10,3" MinHeight="26" Margin="10,0,0,0" VerticalAlignment="Center"
+                    Content="{loc:Loc Transcription.OpenSettings}"
+                    Command="{Binding OpenSettingsCommand}" CommandParameter="{x:Static enums:SettingsSection.SpeechDetector}" />
+          </Grid>
 
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
             <TextBlock Classes="field-label" Text="{loc:Loc Transcription.Device}" />
@@ -130,6 +153,20 @@
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
+
+          <CheckBox Grid.Row="3" Margin="0,16,0,0" VerticalAlignment="Center"
+                    IsChecked="{Binding FindsSpeakers}"
+                    IsEnabled="{Binding IsIdle}"
+                    ToolTip.Tip="{loc:Loc Transcription.FindSpeakersHint}"
+                    Content="{loc:Loc Transcription.FindSpeakers}" />
+          <Grid Grid.Row="3" Grid.Column="2" ColumnDefinitions="Auto,*" Margin="0,16,0,0" IsVisible="{Binding FindsSpeakers}">
+            <TextBlock Classes="muted" VerticalAlignment="Center" Margin="0,0,12,0" Text="{loc:Loc Transcription.SpeakerCount}" />
+            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding SpeakerCounts}"
+                      SelectedIndex="{Binding SpeakerCountIndex}"
+                      IsEnabled="{Binding IsIdle}"
+                      AutomationProperties.Name="{loc:Loc Transcription.SpeakerCount}" />
+          </Grid>
         </Grid>
       </Border>
 
@@ -148,7 +185,17 @@
         <Border Classes="card">
           <Grid ColumnDefinitions="*,Auto,Auto">
             <StackPanel Spacing="10" Margin="0,0,18,0" VerticalAlignment="Center">
-              <TextBlock Classes="secondary" Text="{Binding StageText}" />
+              <!-- What the work does, and beside it, quietly, what it takes from the computer now. -->
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="secondary" Text="{Binding StageText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" Margin="12,0,0,0" Background="Transparent"
+                            DataContext="{Binding Meter}" x:DataType="items:ResourceMeterViewModel"
+                            IsVisible="{Binding HasUsage}" ToolTip.Tip="{loc:Loc Metrics.Hint}">
+                  <TextBlock Classes="metric" Text="{Binding ProcessorText}" />
+                  <TextBlock Classes="metric" Text="{Binding MemoryText}" />
+                  <TextBlock Classes="metric" Text="{Binding VideoMemoryText}" IsVisible="{Binding HasVideoMemory}" />
+                </StackPanel>
+              </Grid>
               <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" />
             </StackPanel>
             <Border Grid.Column="1" Classes="vertical-divider" />
@@ -168,7 +215,11 @@
       <Border Classes="banner success" IsVisible="{Binding ShowsResultNotice}">
         <Grid ColumnDefinitions="Auto,*,Auto">
           <controls:IconView IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" Margin="0,0,10,0" />
-          <TextBlock Grid.Column="1" Text="{Binding ResultSummary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ResultSummary}" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" ToolTip.Tip="{loc:Loc Metrics.Hint}"
+                       Text="{Binding Meter.SummaryText}" IsVisible="{Binding Meter.HasSummary}" />
+          </StackPanel>
           <Button Grid.Column="2" Classes="icon" Padding="4" Margin="8,0,0,0" VerticalAlignment="Center"
                   Command="{Binding CloseResultNoticeCommand}" ToolTip.Tip="{loc:Loc Common.Hide}" AutomationProperties.Name="{loc:Loc Common.Hide}">
             <controls:IconView Classes="small" IconKey="Icon.X" />

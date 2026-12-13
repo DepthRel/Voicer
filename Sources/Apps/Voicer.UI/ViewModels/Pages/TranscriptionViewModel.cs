@@ -8,7 +8,9 @@ using Voicer.Core.Summaries;
 using Voicer.Core.Transcripts;
 using Voicer.Localization;
 using Voicer.Media.Ffmpeg;
+using Voicer.Speech.Speakers;
 using Voicer.UI.Enums;
+using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Devices;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.History;
@@ -27,9 +29,34 @@ namespace Voicer.UI.ViewModels.Pages;
 public sealed partial class TranscriptionViewModel : PageViewModelBase
 {
     /// <summary>
+    /// The smallest count of voices the user can name; one voice needs no telling apart.
+    /// </summary>
+    private const int MIN_SPEAKER_COUNT = 2;
+
+    /// <summary>
+    /// The largest count of voices the user can name.
+    /// </summary>
+    private const int MAX_SPEAKER_COUNT = 10;
+
+    /// <summary>
     /// The store that knows the installed models.
     /// </summary>
     private readonly IModelStore _store;
+
+    /// <summary>
+    /// Gives the recognition the models that tell the speakers apart, downloading them once.
+    /// </summary>
+    private readonly ISpeakerModelSource _speakerModels;
+
+    /// <summary>
+    /// Keeps the choices about the speakers.
+    /// </summary>
+    private readonly ISpeakerPreferencesStore _speakerPreferences;
+
+    /// <summary>
+    /// Whether the choices about the speakers are loaded, so a change of them is one the user made and is kept.
+    /// </summary>
+    private bool _speakerChoicesLoaded;
 
     /// <summary>
     /// The worker that lists the devices.
@@ -82,9 +109,9 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     private readonly TimeProvider _time;
 
     /// <summary>
-    /// Opens the settings, where models and FFmpeg are installed.
+    /// Opens the settings at a place and lights it up, where models and FFmpeg are installed.
     /// </summary>
-    private readonly Action _openSettings;
+    private readonly Action<SettingsSection> _openSettings;
 
     /// <summary>
     /// Stops the recognition in progress, or <see langword="null"/>.
@@ -153,6 +180,18 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     private bool _isDetectingDevices;
 
     /// <summary>
+    /// Whether the recognition tells the speakers apart.
+    /// </summary>
+    [ObservableProperty]
+    private bool _findsSpeakers;
+
+    /// <summary>
+    /// The chosen count of voices, as an index into <see cref="SpeakerCounts"/>: <c>0</c> finds it out.
+    /// </summary>
+    [ObservableProperty]
+    private int _speakerCountIndex;
+
+    /// <summary>
     /// Whether a recognition runs.
     /// </summary>
     [ObservableProperty]
@@ -197,10 +236,18 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     private string? _errorMessage;
 
     /// <summary>
-    /// Whether the problem is fixed in the settings (a missing model or FFmpeg).
+    /// The place of the settings that fixes the problem shown (a missing model or FFmpeg), or <see langword="null"/>.
     /// </summary>
     [ObservableProperty]
-    private bool _canFixInSettings;
+    [NotifyPropertyChangedFor(nameof(CanFixInSettings))]
+    private SettingsSection? _fixSection;
+
+    /// <summary>
+    /// Whether FFmpeg, which reads the sound of files, is not found, as read when the page was shown: the page says so
+    /// before the user tries.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isFfmpegMissing;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TranscriptionViewModel"/> class.
@@ -216,7 +263,10 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// <param name="ffmpeg">The locator of FFmpeg.</param>
     /// <param name="inspector">Checks a chosen file before the page takes it.</param>
     /// <param name="detector">Gives the recognition the detector of speech, downloading it once.</param>
-    /// <param name="openSettings">Opens the settings.</param>
+    /// <param name="speakerModels">Gives the recognition the models that tell the speakers apart, downloading them once.</param>
+    /// <param name="speakerPreferences">Keeps the choices about the speakers.</param>
+    /// <param name="meter">Measures what the recognition takes from the computer.</param>
+    /// <param name="openSettings">Opens the settings at a place and lights it up.</param>
     /// <param name="time">The clock that measures a recognition; the system clock by default.</param>
     public TranscriptionViewModel(
         ILocalizer localizer,
@@ -230,12 +280,17 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         IFfmpegLocator ffmpeg,
         ISourceFileInspector inspector,
         ISpeechDetectorSource detector,
-        Action openSettings,
+        ISpeakerModelSource speakerModels,
+        ISpeakerPreferencesStore speakerPreferences,
+        ResourceMeterViewModel meter,
+        Action<SettingsSection> openSettings,
         TimeProvider? time = null)
         : base(localizer)
     {
         _inspector = inspector ?? throw new ArgumentNullException(nameof(inspector));
         _detector = detector ?? throw new ArgumentNullException(nameof(detector));
+        _speakerModels = speakerModels ?? throw new ArgumentNullException(nameof(speakerModels));
+        _speakerPreferences = speakerPreferences ?? throw new ArgumentNullException(nameof(speakerPreferences));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _worker = worker ?? throw new ArgumentNullException(nameof(worker));
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
@@ -244,9 +299,45 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         _viewer = viewer ?? throw new ArgumentNullException(nameof(viewer));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
         _ffmpeg = ffmpeg ?? throw new ArgumentNullException(nameof(ffmpeg));
+        Meter = meter ?? throw new ArgumentNullException(nameof(meter));
         _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
         _time = time ?? TimeProvider.System;
+
+        var speakers = _speakerPreferences.Load();
+        FindsSpeakers = speakers.FindsSpeakers;
+        SpeakerCountIndex = speakers.Count is >= MIN_SPEAKER_COUNT and <= MAX_SPEAKER_COUNT ? speakers.Count - MIN_SPEAKER_COUNT + 1 : 0;
+        _speakerChoicesLoaded = true;
     }
+
+    /// <summary>
+    /// Gets the choices of the count of voices: to find it out, then every count the user can name.
+    /// </summary>
+    public IReadOnlyList<string> SpeakerCounts =>
+    [
+        Localizer.Get("Transcription.SpeakersAuto"),
+        .. Enumerable.Range(MIN_SPEAKER_COUNT, MAX_SPEAKER_COUNT - MIN_SPEAKER_COUNT + 1).Select(n => n.ToString(Localizer.Culture)),
+    ];
+
+    /// <summary>
+    /// Gets the chosen count of voices; <see cref="SpeakerSearch.AUTO_COUNT"/> finds it out.
+    /// </summary>
+    private int SpeakerCount => SpeakerCountIndex <= 0 ? SpeakerSearch.AUTO_COUNT : SpeakerCountIndex + MIN_SPEAKER_COUNT - 1;
+
+    /// <summary>
+    /// Gets what the recognition takes from the computer while it runs, and what it took.
+    /// </summary>
+    public ResourceMeterViewModel Meter { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the problem shown is fixed in the settings.
+    /// </summary>
+    public bool CanFixInSettings => FixSection is not null;
+
+    /// <summary>
+    /// Gets a value indicating whether a model is there but the detector of speech is not: the recognition runs without
+    /// it, and the page says what that costs.
+    /// </summary>
+    public bool IsDetectorMissing => HasModels && !_detector.IsReady;
 
     /// <summary>
     /// Gets the installed models.
@@ -301,15 +392,15 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// <summary>
     /// Gets a value indicating whether the progress of the stage cannot be measured (the model is loading).
     /// </summary>
-    public bool IsIndeterminate => Stage is TranscriptionStage.LoadingModel or TranscriptionStage.PreparingDetector;
+    public bool IsIndeterminate => Stage is TranscriptionStage.LoadingModel;
 
     /// <summary>
     /// Gets what the recognition is doing, in words.
     /// </summary>
     public string StageText => Stage switch
     {
-        TranscriptionStage.PreparingDetector => Localizer.Get("Transcription.Stage.PreparingDetector"),
         TranscriptionStage.ExtractingAudio => Localizer.Format("Transcription.Stage.ExtractingAudio", Progress),
+        TranscriptionStage.FindingSpeakers => Localizer.Format("Transcription.Stage.FindingSpeakers", Progress),
         TranscriptionStage.LoadingModel => Localizer.Get("Transcription.Stage.LoadingModel"),
         TranscriptionStage.Recognizing => Localizer.Format("Transcription.Stage.Recognizing", Progress),
         TranscriptionStage.SavingRecord => Localizer.Format("Transcription.Stage.SavingRecord", Progress),
@@ -355,6 +446,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// <inheritdoc />
     public override void Activate()
     {
+        IsFfmpegMissing = _ffmpeg.Locate() is null;
         RefreshModels();
         if (!_devicesRequested)
         {
@@ -379,7 +471,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         var name = Path.GetFileName(path);
         if (!MediaFormats.IsSupported(path))
         {
-            ShowError(Localizer.Format("Transcription.Unsupported", name), false);
+            ShowError(Localizer.Format("Transcription.Unsupported", name));
 
             return false;
         }
@@ -396,7 +488,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            ShowError(Localizer.Format("Transcription.SourceFailed", name, Localizer.Describe(ex)), false);
+            ShowError(Localizer.Format("Transcription.SourceFailed", name, Localizer.Describe(ex)));
 
             return false;
         }
@@ -420,6 +512,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
 
         SelectedModel = Models.FirstOrDefault(m => m == chosen) ?? Models.FirstOrDefault();
         OnPropertyChanged(nameof(HasModels));
+        OnPropertyChanged(nameof(IsDetectorMissing));
     }
 
     /// <summary>
@@ -491,7 +584,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         ErrorMessage = null;
         if (_ffmpeg.Locate() is null)
         {
-            ShowError(Localizer.Get("Transcription.FfmpegMissing"), true);
+            ShowError(Localizer.Get("Transcription.FfmpegMissing"), SettingsSection.Ffmpeg);
 
             return;
         }
@@ -499,11 +592,21 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         if (!_store.IsInstalled(SelectedModel!))
         {
             RefreshModels();
-            ShowError(Localizer.Get("Transcription.ModelMissing"), true);
+            ShowError(Localizer.Get("Transcription.ModelMissing"), SettingsSection.SpeechModels);
 
             return;
         }
 
+        // Nothing is downloaded here: the voices need their models from the settings, the detector is taken when it is there.
+        if (FindsSpeakers && !_speakerModels.IsReady)
+        {
+            ShowError(Localizer.Get("Transcription.SpeakersMissing"), SettingsSection.SpeakerModels);
+
+            return;
+        }
+
+        var detector = _detector.IsReady ? _detector.File : null;
+        var speakers = FindsSpeakers ? new SpeakerSearch(_speakerModels.SegmentationFile, _speakerModels.EmbeddingFile, SpeakerCount) : null;
         var device = SelectedDevice!;
         var started = _time.GetTimestamp();
 
@@ -514,8 +617,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         _recognition = new CancellationTokenSource();
         try
         {
-            var (detector, detectorFailure) = await PrepareDetectorAsync(_recognition.Token);
-            var request = new TranscriptionRequest(SourcePath!, SelectedModel!, _store.FileOf(SelectedModel!), device.Device, device.Title, detector);
+            var request = new TranscriptionRequest(SourcePath!, SelectedModel!, _store.FileOf(SelectedModel!), device.Device, device.Title, detector, speakers);
             var progress = new Progress<TranscriptionProgress>(p =>
             {
                 if (IsBusy)
@@ -525,13 +627,19 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
                 }
             });
 
-            var transcript = await _runner.RunAsync(request, progress, _recognition.Token);
+            Transcript transcript;
+            Meter.Start();
+            try
+            {
+                transcript = NameSpeakers(await _runner.RunAsync(request, progress, _recognition.Token));
+            }
+            finally
+            {
+                Meter.Stop();
+            }
+
             _elapsed = _time.GetElapsedTime(started);
             Result = transcript;
-            if (detectorFailure is not null)
-            {
-                ShowError(Localizer.Format("Transcription.DetectorMissing", Localizer.Describe(detectorFailure)), false);
-            }
 
             await SaveAsync(transcript, _recognition.Token);
         }
@@ -541,7 +649,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         }
         catch (Exception ex) when (ex is WorkerException or IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            ShowError(Localizer.Describe(ex), false);
+            ShowError(Localizer.Describe(ex));
         }
         finally
         {
@@ -553,26 +661,66 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     }
 
     /// <summary>
-    /// Makes the detector of speech ready, downloading it once when it is missing; a detector that cannot be had does
-    /// not stop the recognition, which then hears the whole sound.
+    /// Gives the voices of a recognized text their first names, "Voice 1", "Voice 2" and so on, in the language of the
+    /// user; the user can rename them in the window of the record.
     /// </summary>
-    /// <param name="cancellationToken">Stops the download.</param>
-    /// <returns>The file of the detector, or <see langword="null"/> with the reason it could not be had.</returns>
-    private async Task<(string? File, Exception? Failure)> PrepareDetectorAsync(CancellationToken cancellationToken)
+    /// <param name="transcript">The recognized text.</param>
+    /// <returns>The text with the names of its voices; the text itself when it has no voices.</returns>
+    private Transcript NameSpeakers(Transcript transcript)
     {
-        if (!_detector.IsReady)
+        var count = transcript.Segments.Max(s => s.Speaker + 1) ?? 0;
+        if (count == 0)
         {
-            Stage = TranscriptionStage.PreparingDetector;
+            return transcript;
+        }
+
+        return transcript with { Speakers = [.. Enumerable.Range(1, count).Select(n => Localizer.Format("Speaker.Default", n))] };
+    }
+
+    /// <summary>
+    /// Keeps the choices about the speakers once the user changed them; a choice that cannot be kept is made again
+    /// next time.
+    /// </summary>
+    private void RememberSpeakerChoices()
+    {
+        if (!_speakerChoicesLoaded)
+        {
+            return;
         }
 
         try
         {
-            return (await _detector.PrepareAsync(cancellationToken), null);
+            _speakerPreferences.Save(new SpeakerPreferences(FindsSpeakers, SpeakerCount));
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (null, ex);
+            // Not remembered: the recognition uses the choices anyway.
         }
+    }
+
+    /// <summary>
+    /// Keeps the choice whether the speakers are told apart. When the user turns it on and the models that tell the
+    /// speakers apart are not downloaded, the settings open where they are downloaded; the choice stays, so the
+    /// recognition uses the voices once the models are there.
+    /// </summary>
+    /// <param name="value">The new choice.</param>
+    partial void OnFindsSpeakersChanged(bool value)
+    {
+        RememberSpeakerChoices();
+
+        if (value && _speakerChoicesLoaded && !_speakerModels.IsReady)
+        {
+            _openSettings(SettingsSection.SpeakerModels);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the chosen count of voices.
+    /// </summary>
+    /// <param name="value">The new index of the choice.</param>
+    partial void OnSpeakerCountIndexChanged(int value)
+    {
+        RememberSpeakerChoices();
     }
 
     /// <summary>
@@ -622,7 +770,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
             }
             catch (IOException ex)
             {
-                ShowError(Localizer.Format("History.OpenFailed", Localizer.Describe(ex)), false);
+                ShowError(Localizer.Format("History.OpenFailed", Localizer.Describe(ex)));
 
                 return;
             }
@@ -644,7 +792,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         ErrorMessage = null;
         if (!_summaries.IsConfigured)
         {
-            ShowError(Localizer.Get("Summary.NotConfigured"), true);
+            ShowError(Localizer.Get("Summary.NotConfigured"), SettingsSection.Summaries);
 
             return;
         }
@@ -681,7 +829,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or IOException or InvalidOperationException)
         {
-            ShowError(Localizer.Format("Transcription.SummaryFailed", Localizer.Describe(ex)), false);
+            ShowError(Localizer.Format("Transcription.SummaryFailed", Localizer.Describe(ex)));
         }
         finally
         {
@@ -731,22 +879,35 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
             _recordId = kept.Id;
             if (kept.AudioFailure is { } failure)
             {
-                ShowError(Localizer.Format("Transcription.AudioNotSaved", Localizer.Describe(failure)), false);
+                ShowError(Localizer.Format("Transcription.AudioNotSaved", Localizer.Describe(failure)));
             }
         }
         catch (IOException ex)
         {
-            ShowError(Localizer.Format("Transcription.SaveFailed", Localizer.Describe(ex)), false);
+            ShowError(Localizer.Format("Transcription.SaveFailed", Localizer.Describe(ex)));
         }
     }
 
     /// <summary>
-    /// Opens the settings, where a missing model or FFmpeg is installed.
+    /// Opens the settings at the place where a missing model or FFmpeg is installed, and lights it up.
+    /// </summary>
+    /// <param name="section">The place of the settings.</param>
+    [RelayCommand]
+    private void OpenSettings(SettingsSection section)
+    {
+        _openSettings(section);
+    }
+
+    /// <summary>
+    /// Opens the settings at the place that fixes the problem shown.
     /// </summary>
     [RelayCommand]
-    private void OpenSettings()
+    private void FixInSettings()
     {
-        _openSettings();
+        if (FixSection is { } section)
+        {
+            _openSettings(section);
+        }
     }
 
     /// <summary>
@@ -780,10 +941,10 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// Shows a problem.
     /// </summary>
     /// <param name="message">The problem.</param>
-    /// <param name="canFixInSettings">Whether the settings fix it.</param>
-    private void ShowError(string message, bool canFixInSettings)
+    /// <param name="fix">The place of the settings that fixes it, or <see langword="null"/>.</param>
+    private void ShowError(string message, SettingsSection? fix = null)
     {
-        CanFixInSettings = canFixInSettings;
+        FixSection = fix;
         ErrorMessage = message;
     }
 }

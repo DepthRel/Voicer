@@ -9,7 +9,7 @@
   <!-- A model of Voicer: its catalog, and the llama-server that runs it while it is needed, with its stop. -->
   <StackPanel Spacing="10">
     <Grid ColumnDefinitions="*,Auto" DataContext="{Binding Catalog}" x:DataType="dialogs:ModelCatalogViewModel">
-      <TextBlock Classes="muted" Classes.success="{Binding HasInstalled}" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding Summary}" />
+      <TextBlock Classes="muted" Classes.success="{Binding HasInstalled}" Classes.warning="{Binding !HasInstalled}" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding Summary}" />
       <Button Grid.Column="1" Classes="outline" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding OpenCommand}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <controls:IconView Classes="small" IconKey="Icon.Model" />

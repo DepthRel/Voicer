@@ -1,11 +1,12 @@
 using Voicer.Core.Models;
+using Voicer.Downloads;
 using Voicer.Downloads.Models;
 
 namespace Voicer.UI.Services.Transcription;
 
 /// <summary>
 /// <see cref="ISpeechDetectorSource"/> over the models folder: <see cref="SpeechDetectorModel.SileroVad"/>, downloaded
-/// with its pin when it is missing.
+/// with its pin.
 /// </summary>
 public sealed class SpeechDetectorSource : ISpeechDetectorSource
 {
@@ -34,13 +35,14 @@ public sealed class SpeechDetectorSource : ISpeechDetectorSource
     public bool IsReady => _store.IsDetectorInstalled(SpeechDetectorModel.SileroVad);
 
     /// <inheritdoc />
-    public async Task<string> PrepareAsync(CancellationToken cancellationToken)
-    {
-        if (!IsReady)
-        {
-            await _installer.InstallDetectorAsync(null, cancellationToken).ConfigureAwait(false);
-        }
+    public long SizeBytes => SpeechDetectorModel.SileroVad.SizeBytes;
 
-        return _store.DetectorFileOf(SpeechDetectorModel.SileroVad);
+    /// <inheritdoc />
+    public string File => _store.DetectorFileOf(SpeechDetectorModel.SileroVad);
+
+    /// <inheritdoc />
+    public Task InstallAsync(IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
+    {
+        return _installer.InstallDetectorAsync(progress, cancellationToken);
     }
 }

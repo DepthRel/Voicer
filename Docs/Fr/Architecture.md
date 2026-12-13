@@ -11,12 +11,14 @@ l'utilisateur. Les onglets sont Transcription, Synthèse vocale, Historique et R
 |---|---|
 | `Sources/Core/Voicer.Localization` | les packs de langue (`Languages/<code>.json`), `ILocalizer`, `LocalizedError` |
 | `Sources/Core/Voicer.Core` | les dossiers de données (`AppPaths`), le catalogue des modèles et leur stockage, les périphériques de calcul, les transcriptions et leur export en Markdown, l'historique des reconnaissances (`ITranscriptHistory`), les formats multimédias, le protocole du processus de travail |
-| `Sources/Infrastructure/Voicer.Downloads` | les téléchargements en HTTPS qui reprennent après une coupure et sont vérifiés par taille et SHA-256 ; l'installateur des modèles |
+| `Sources/Infrastructure/Voicer.Downloads` | les téléchargements en HTTPS qui reprennent après une coupure et sont vérifiés par taille et SHA-256 ; l'installateur des modèles ; la lecture de la dernière version sur la page du projet (`ReleaseFeed`) |
 | `Sources/Infrastructure/Voicer.Media` | FFmpeg : le trouver, installer le build figé sous Windows, extraire le son de n'importe quel fichier en WAV 16 kHz mono, le compresser en Opus pour l'historique, décoder un son conservé pour le lecteur |
 | `Sources/Infrastructure/Voicer.Storage` | la base de données du dossier de données (SQLite, `Data/voicer.db`) : l'historique des reconnaissances et leur son |
 | `Sources/Infrastructure/Voicer.LanguageModels` | le client des serveurs de modèles de langage dotés de l'API compatible OpenAI (LM Studio, Ollama, llama.cpp, Jan) : la liste des modèles, les réponses en streaming |
 | `Sources/Infrastructure/Voicer.Audio` | le lecteur d'un son conservé : `AudioPlayer` au-dessus du décodeur FFmpeg et du périphérique audio (OpenAL Soft) |
+| `Sources/Infrastructure/Voicer.Diagnostics` | ce qu'un processus prend à l'ordinateur au-delà de ce que dit .NET : la mémoire de la carte graphique, lue dans les compteurs de Windows (pdh.dll) et les statistiques DRM de Linux |
 | `Sources/Speech/Voicer.Speech.Whisper` | Whisper via Whisper.net : la liste des périphériques, la reconnaissance, l'hôte du processus de travail |
+| `Sources/Speech/Voicer.Speech.Speakers` | la distinction des locuteurs avec sherpa-onnx (`SherpaSpeakerDetector`), sur le processeur, dans le processus de travail |
 | `Sources/Speech/Voicer.Speech.Llama` | la synthèse vocale avec llama.cpp : son build figé et son installation, les arguments de llama-tts et le synthétiseur qui le lance pour chaque morceau de texte; les llama-server des modèles de Voicer (`LlamaModelServer`) : de la recherche par le sens (`LlamaEmbeddingServer`) et des résumés (`LlamaChatServer`), leur état et leur arrêt |
 | `Sources/Apps/Voicer.UI` | l'application Avalonia (MVVM avec CommunityToolkit.Mvvm) ; le même programme est le processus de travail |
 | `Sources/Apps/Voicer.Pages` | la page du projet : des fichiers statiques publiés par GitHub Pages |
@@ -29,8 +31,9 @@ Les dépendances pointent vers l'intérieur : le noyau ne connaît ni l'interfac
 fichier (mp3, mp4, mkv, …)
   └─ FfmpegAudioExtractor ── ffmpeg ──► Data/Temp/<guid>.wav (16 kHz, mono, 16 bits)
        └─ ProcessWorkerClient ── Voicer.UI --worker --parent <pid> transcribe --model … --audio … --device <n>
-            └─ WorkerHost ─ WhisperSpeechEngine (Whisper.net, whisper.cpp)
-                 stdout : un objet JSON par ligne : ModelLoaded, Progress, Segment…, Done | Error
+            │                       [--vad …] [--segmentation … --embedding … --speakers <n>]
+            └─ WorkerHost ─ WhisperSpeechEngine (Whisper.net, whisper.cpp; SherpaSpeakerDetector)
+                 stdout : un objet JSON par ligne : FindingSpeakers…, ModelLoaded, Progress, Segment…, Done | Error
        ◄─ Transcript (segments, langue détectée) ── le WAV est supprimé
 ```
 
@@ -49,11 +52,46 @@ une fenêtre qui sort répétitive (entropie inférieure à 2,4) ou incertaine (
 Avant le modèle, un détecteur de parole trouve où quelqu'un parle : Silero VAD 6.2.0 au format ggml
 (`SpeechDetectorModel`, 0,9 Mo, figé comme tout téléchargement, conservé dans `Data/Models/silero-vad`), exécuté par
 whisper.cpp sur le processeur. `SpeechMap` relie les plages de parole avec des pauses de 0,3 s, le modèle ne reconnaît
-qu'elles, et les temps de chaque morceau sont ramenés à ceux du fichier. Le silence, la musique et le bruit
-n'atteignent jamais le modèle, qui n'invente donc rien pour eux (Whisper écrit « Thank you. » sur un silence), et une
-longue pause ne coûte pas de temps. Un fichier sans parole donne un texte vide. Le détecteur arrive avec le premier
-modèle Whisper ; un modèle téléchargé avant le reçoit à la première reconnaissance (`SpeechDetectorSource`). S'il ne
-peut pas être téléchargé, tout le son est reconnu et la page le signale.
+qu'elles, et les temps de chaque morceau sont ramenés à ceux du fichier. Le silence, la musique et le bruit n'atteignent
+jamais le modèle, qui n'invente donc rien pour eux (Whisper écrit « Thank you. » sur un silence), et une longue pause ne
+coûte pas de temps. Un fichier sans parole donne un texte vide. Le détecteur arrive avec le premier modèle Whisper et
+peut aussi être téléchargé seul dans les paramètres ; la reconnaissance ne le télécharge jamais d'elle-même. Sans lui,
+tout le son est reconnu, et la page le signale à l'avance, avec un accès aux paramètres (`SpeechDetectorSource`).
+
+## Locuteurs
+
+Avec **Distinguer les locuteurs** dans l'onglet Transcription, le texte est écrit par locuteur : `[Voix 1]: Vous êtes
+sûr ?`, `[Voix 2]: Absolument !`. Le processus de travail trouve les tours de parole des voix dans tout le son d'origine
+avant que le modèle soit chargé (`SherpaSpeakerDetector`, sherpa-onnx 2.0.4 avec son ONNX Runtime, sur le processeur,
+pour que la carte graphique reste à Whisper) : pyannote segmentation 3.0 de sherpa-onnx trouve les tours de parole, où
+l'on parle et où la voix change (sa fenêtre avance de la moitié de sa longueur, `WindowShiftRatio`, cinq fois moins de
+travail que par défaut) ; le modèle ERes2Net de 3D-Speaker (entraîné sur VoxCeleb, des locuteurs de nombreuses langues)
+donne à chaque tour, à un long par fenêtres de 10 s, une empreinte de sa voix ; et `SpeakerClustering` (Core) regroupe
+les empreintes. Le regroupement de sherpa-onnx n'est pas utilisé : il ne réunit deux groupes que si toutes leurs
+empreintes sont proches (lien complet), si bien que sur un long enregistrement bruité une voix se brisait en dizaines
+(139 voix sur une soutenance de thèse d'une heure avec environ six personnes). `SpeakerClustering` part des empreintes
+des tronçons de 2 s et plus et réunit les groupes les plus proches tant que leurs empreintes ont, en moyenne et paire
+par paire, un cosinus d'au moins 0,4 (lien moyen ; sur les exemples, les empreintes d'une voix étaient à 0,7 en médiane,
+celles de deux voix à 0,1 ; le cosinus des moyennes ne convient pas, car la moyenne d'un grand groupe de plusieurs voix
+glisse vers le son de la salle, commun à toutes les voix) ; puis chaque empreinte va à la moyenne la plus proche, les
+moyennes sont recalculées sur toutes les empreintes et les voix proches réunies, jusqu'à ce que rien ne change ; une
+empreinte courte proche d'aucune voix prend la voix de ses voisines dans le temps. Sans nombre choisi par l'utilisateur,
+10 voix au plus sont trouvées, et une voix de moins de 1 % de la parole (au moins 2 s) rejoint la plus proche ; un
+nombre choisi (de 2 à 10) est gardé tel quel. Les deux modèles sont figés (`SpeechDetectorModel.SpeakerSegmentation`,
+`SpeakerEmbedding` ; 6 et 26 Mo, `Data/Models/speakers`) et téléchargés uniquement dans les paramètres
+(`SpeakerModelSource`) : activer les voix sans eux ouvre les paramètres à leur place, et une reconnaissance qui demande
+les voix sans eux s'arrête et y mène. sherpa-onnx prend les chemins comme des chaînes étroites : sous Windows, un chemin
+hors ASCII passe sous sa forme courte 8.3 (`NativePaths`). La recherche indique sa progression (`FindingSpeakers`) ; sur
+le processeur de la machine de développement, une heure de son prend environ trois minutes.
+
+Whisper donne ensuite les instants de chaque jeton, et `SpeakerAssigner` (Core) donne à chaque phrase sa voix : celle
+qui parle au milieu de chaque jeton, la plus proche dans une pause ; une phrase dont la voix change est coupée là où
+commence un mot, et un morceau de moins de 0,3 s rejoint son voisin. Une phrase sans instants des jetons reçoit la voix
+qui parle le plus longtemps sur elle. Les voix sont numérotées dans l'ordre où elles parlent pour la première fois, et
+la page les nomme « Voix 1 », « Voix 2 » dans la langue de l'interface (`Speaker.Default`). `TranscriptLayout` écrit un
+paragraphe par tour de parole sous le nom, `[Nom]: phrase`, les phrases suivantes du tour sur des lignes à elles ; le
+nom ne fait partie d'aucune phrase, donc les marques du lecteur, les corrections et la recherche ne le touchent jamais,
+et deux voix de même nom font un seul locuteur. L'export Markdown écrit `**Nom:** texte`.
 
 ## Pourquoi un processus de travail
 
@@ -92,6 +130,13 @@ son bouton ouvre une fenêtre avec une carte par modèle (`ModelCatalogViewModel
 a une carte éclairée marquée comme reçue ; un modèle qui tourne bien sur le seul processeur (Whisper Small, Kokoro)
 l'affiche comme un avantage. Les modèles de voix et llama.cpp sont décrits dans [Synthèse vocale](#synthèse-vocale).
 
+Rien n'est téléchargé à l'insu de l'utilisateur : chaque modèle et chaque outil est téléchargé dans les paramètres quand
+l'utilisateur le demande. Les paramètres signalent ce qui n'est pas encore téléchargé (couleur et signe
+d'avertissement), et une page à laquelle il manque quelque chose le dit avant que l'utilisateur n'essaie, avec un bouton
+qui ouvre les paramètres à cet endroit et le met un instant en lumière (`SettingsSection`,
+`MainViewModel.ShowSettings`). Les erreurs de la reconnaissance et de la synthèse, et une question à l'historique sans
+modèle de résumés, y mènent de même.
+
 ## Historique
 
 Chaque texte reconnu va dans la base SQLite du dossier de données, `Data/voicer.db` (`SqliteTranscriptHistory` via
@@ -105,6 +150,11 @@ et les liste de la plus récente à la plus ancienne ; une entrée s'ouvre dans 
 être supprimée après confirmation. La suppression est physique : `secure_delete` écrase les lignes supprimées et
 `auto_vacuum = INCREMENTAL` rend les pages libérées au système de fichiers, de sorte que le texte n'est plus dans le
 fichier. Le stockage formule ses échecs comme des `IOException` avec un texte localisé ; les pages les affichent.
+
+Un fragment garde sa voix (`segments.speaker`, vide sans voix) et un enregistrement les noms de ses voix (`speakers`,
+version 8 du schéma). La fenêtre d'un enregistrement liste les voix avec un champ chacune : un nouveau nom, ramené à une
+ligne de 60 caractères au plus (`SpeakerNames`), est gardé avec Entrée ou en quittant le champ, et le texte, l'export,
+le résumé et le début du texte dans la liste le montrent aussitôt.
 
 Après une reconnaissance, `RecordKeeper` compresse la première piste son du fichier avec FFmpeg en Opus (mono, 48 kHz,
 32 kbit/s, environ 14 Mo par heure, `Data/Temp/Audio`) et la conserve avec le texte dans une seule transaction : la
@@ -122,18 +172,29 @@ est le début de l'exécution plus ce que le périphérique a joué, multiplié 
 secondes en arrière et en avant ; le curseur est appliqué au rafraîchissement suivant de la fenêtre (cinq fois par
 seconde), de sorte que le faire glisser ne lance pas FFmpeg pour chaque pixel.
 
-Pendant la lecture du son, la phrase prononcée est marquée dans le texte et reste visible (`TranscriptLayout` ; la
-fenêtre suit le lecteur cinq fois par seconde et ne fait défiler le texte que lorsque la phrase sort de la vue). Le
-texte d'une reconnaissance se corrige depuis le menu du texte : un mot ou une sélection, réécrit ou supprimé, le son
-mis en pause entre-temps. Les fragments reconnus dans `segments` ne changent jamais : une correction est une ligne de
-`corrections` (version 6 du schéma : la phrase, la position et la longueur dans son texte rogné, le morceau reconnu, le
-remplacement, l'heure) qui se pose sur eux (`TranscriptCorrections`, Core). Une correction posée sur une autre se fond
-avec elle, si bien que le morceau reconnu reste le texte de Whisper ; le remettre retire la correction, et une ligne
-qui ne correspond plus au texte est ignorée. Un endroit corrigé est souligné et indique ce qui y avait été reconnu ; le
-menu le rétablit. L'enregistrement des corrections réécrit les passages de l'enregistrement et le début de son texte
-dans la liste dans la même transaction ; les vecteurs des nouveaux passages sont calculés par la recherche suivante.
-L'export, un nouveau résumé et les questions utilisent le texte corrigé ; une parole générée est ce qui a été dit et
-ne se corrige pas.
+Pendant la lecture du son, la phrase prononcée est marquée dans le texte comme sur un prompteur : texte sombre sur un
+surligneur chaud, distinct du bleu d'une sélection, le texte déjà dit un peu atténué, la graisse inchangée pour que les lignes ne se recoupent jamais (`TextMarks`) ;
+elle reste visible (`TranscriptLayout` ; la fenêtre suit le lecteur cinq fois par seconde et ne fait défiler le texte
+que lorsque la phrase sort de la vue). **Synchroniser** dans le lecteur marque la phrase de son moment, même avant la
+lecture, et la place au milieu du texte (`PrompterScroll.Center`) ; à partir de là, le texte suit de nouveau le son. Le
+menu du texte commence lui aussi par **Synchroniser** : il amène le son au mot cliqué, ou au début d'une sélection, et y
+amène le texte ; un enregistrement garde les temps de ses phrases, non de ses mots, si bien que le moment d'un mot se
+déduit de sa part dans la phrase (`TranscriptLayout.MomentAt`).
+Dans la fenêtre d'un enregistrement, la barre d'espace lance ou met en pause le son et les flèches sautent de dix
+secondes en arrière et en avant (`PlayerKeys`) ; pendant qu'un texte est saisi ou corrigé, ou qu'une liste est ouverte,
+les touches font ce qu'elles font d'habitude.
+Les
+voix d'un enregistrement sont une carte de pastilles sous le lecteur, deux rangées au plus qui défilent, si bien que le
+texte garde sa place quel que soit le nombre de voix. Le texte d'une reconnaissance se corrige depuis le menu du texte :
+un mot ou une sélection, réécrit ou supprimé, le son mis en pause entre-temps. Les fragments reconnus dans `segments` ne
+changent jamais : une correction est une ligne de `corrections` (version 6 du schéma : la phrase, la position et la
+longueur dans son texte rogné, le morceau reconnu, le remplacement, l'heure) qui se pose sur eux
+(`TranscriptCorrections`, Core). Une correction posée sur une autre se fond avec elle, si bien que le morceau reconnu
+reste le texte de Whisper ; le remettre retire la correction, et une ligne qui ne correspond plus au texte est ignorée.
+Un endroit corrigé est souligné et indique ce qui y avait été reconnu ; le menu le rétablit. L'enregistrement des
+corrections réécrit les passages de l'enregistrement et le début de son texte dans la liste dans la même transaction ;
+les vecteurs des nouveaux passages sont calculés par la recherche suivante. L'export, un nouveau résumé et les questions
+utilisent le texte corrigé ; une parole générée est ce qui a été dit et ne se corrige pas.
 
 ## Résumés
 
@@ -280,9 +341,44 @@ Un échec de la fenêtre que rien ne prévoyait ne met pas fin à l'application 
 l'écrit dans `Data/errors.log` (`ErrorLog` : le moment, le type, le message et la pile ; le fichier recommence au-delà
 de 1 Mo) et affiche un avis avec le chemin du journal, un seul à la fois.
 
+## Ressources
+
+Pendant qu'une reconnaissance ou une synthèse tourne, sa carte de progression montre discrètement, à droite de l'étape,
+ce qu'elle prend à l'ordinateur : la part de tous les cœurs du processeur, la mémoire (ensemble de travail) et la
+mémoire de la carte graphique ; une fois terminée, l'avis du résultat garde la mémoire maximale et le processeur en
+moyenne. Ceux qui lancent les processus du travail les enregistrent (`ProcessTracker` : le processus de travail d'une
+reconnaissance, chaque llama-tts d'une synthèse), et la fenêtre les lit chaque seconde hors du fil de l'interface
+(`ResourceMeter`). La mémoire de la carte graphique vient du système (`Voicer.Diagnostics`) : les compteurs « GPU
+Process Memory » de Windows (la mémoire propre de la carte, ou la mémoire partagée d'une carte intégrée au processeur)
+et les statistiques DRM de `/proc/<pid>/fdinfo` sous Linux (AMD, Intel ; le pilote propriétaire de NVIDIA n'en donne
+pas) ; macOS partage une seule mémoire. Moins de 16 Mo n'est pas affiché : ce sont des tampons du pilote, pas un modèle.
+Les chiffres sont approximatifs. Les modèles des résumés et de la recherche continuent d'afficher la leur dans la barre
+des onglets.
+
+## Mises à jour
+
+Voicer demande à sa page de projet si une nouvelle version est sortie : à l'ouverture de la fenêtre, puis une fois par
+jour tant qu'il tourne, une heure après une vérification échouée, ou aussitôt avec **Rechercher des mises à jour** dans
+les réglages (`UpdateViewModel` ; la fenêtre principale lui demande à chaque battement de son minuteur s'il est temps).
+`ReleaseFeed` (Downloads) lit `updates.json` de la page en HTTPS et refuse une autre adresse et un fichier de plus de
+64 Ko ; `ReleaseVersions` (Core) compare la version de la publication pour ce système avec celle du programme, trois
+nombres au plus. Une version plus récente est un lien dans la barre des onglets, **Mise à jour disponible 1.2.3**, dont
+le texte coule dans les couleurs du logo, et les réglages l'annoncent en rouge avec un bouton **Télécharger** des mêmes
+couleurs ; la dernière version est annoncée en vert. L'application ne télécharge et n'installe rien elle-même : le lien
+ouvre la page avec `?download=<système>.<champ>` (`ProjectSite.DownloadPage`), et la page télécharge aussitôt ce fichier
+de la dernière publication. Le paquet est celui avec lequel le programme a été installé (`ReleasePackage`) :
+l'installateur de Windows quand son programme de désinstallation se trouve à côté du programme, sinon le `.zip`
+portable ; le `.deb` pour un programme dans `/opt/voicer`, sinon l'archive ; la version d'un Mac pour son processeur.
+
+La recherche automatique peut être désactivée dans les réglages (**Rechercher automatiquement**, gardé sous
+`updates.auto` dans `Data/settings.json`) ; la recherche par le bouton des réglages fonctionne dans tous les cas.
+
 ## Interface
 
 Un seul thème sombre : la palette de RCynQ avec plus de lumière : l'accent luit autour des boutons principaux, de
 l'onglet choisi, des barres de progression et d'un fichier glissé au-dessus de la zone de dépôt. La langue est choisie
 au premier lancement d'après la langue du système et mémorisée ; en changer reformule chaque écran aussitôt
-(`LocalizationSource`, `LocalizedViewModel`).
+(`LocalizationSource`, `LocalizedViewModel`). Les menus des champs de texte et des textes sélectionnables sont ceux de
+Voicer, dans la langue choisie : les menus du thème n'existent qu'en anglais.
+Un clic hors d'un champ de texte lui retire le focus (`FocusRelease`) : le curseur n'y reste pas et le champ garde ce
+qui a été saisi, comme lorsqu'on le quitte.

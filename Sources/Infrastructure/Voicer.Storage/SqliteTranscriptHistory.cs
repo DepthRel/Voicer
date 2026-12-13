@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Voicer.Core.Corrections;
 using Voicer.Core.Enums;
 using Voicer.Core.History;
+using Voicer.Core.Speakers;
 using Voicer.Core.Text;
 using Voicer.Core.Transcripts;
 
@@ -47,6 +48,7 @@ public sealed class SqliteTranscriptHistory : ITranscriptHistory
                 using var transaction = connection.BeginTransaction();
                 var id = InsertRecord(connection, transaction, transcript, audio?.Duration ?? transcript.Duration);
                 InsertSegments(connection, transaction, id, transcript.Segments);
+                SpeakerRows.Insert(connection, transaction, id, transcript.Speakers);
                 TextRows.InsertPassages(connection, transaction, id, transcript.Segments);
                 if (audio is not null)
                 {
@@ -219,6 +221,38 @@ public sealed class SqliteTranscriptHistory : ITranscriptHistory
     }
 
     /// <inheritdoc />
+    public Task<bool> RenameSpeakerAsync(long id, int speaker, string name, CancellationToken cancellationToken)
+    {
+        var clean = SpeakerNames.Clean(name) ?? throw new ArgumentException("The name of a voice cannot be empty.", nameof(name));
+
+        return _database.RunAsync(
+            connection =>
+            {
+                using var transaction = connection.BeginTransaction();
+                if (!SpeakerRows.Rename(connection, transaction, id, speaker, clean) ||
+                    ReadText(connection, transaction, id) is not { } text)
+                {
+                    return false;
+                }
+
+                // The preview shows the names, so it follows them; the passages hold only the phrases and stay.
+                using (var command = connection.CreateCommand())
+                {
+                    command.Transaction = transaction;
+                    command.CommandText = "UPDATE records SET preview = $preview WHERE id = $id;";
+                    command.Parameters.AddWithValue("$id", id);
+                    command.Parameters.AddWithValue("$preview", Preview(text.Apply().Transcript.Text));
+                    command.ExecuteNonQuery();
+                }
+
+                transaction.Commit();
+
+                return true;
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<bool> DeleteAsync(long id, CancellationToken cancellationToken)
     {
         return _database.RunAsync(
@@ -271,7 +305,10 @@ public sealed class SqliteTranscriptHistory : ITranscriptHistory
             reader.IsDBNull(3) ? null : reader.GetString(3),
             HistoryDatabase.Moment(reader.GetInt64(4), reader.GetInt32(5)),
             TextRows.ReadSegments(connection, transaction, id),
-            KindOf(reader.GetInt64(6)));
+            KindOf(reader.GetInt64(6)))
+        {
+            Speakers = SpeakerRows.Read(connection, transaction, id),
+        };
 
         return new RecordText(original, CorrectionRows.Read(connection, transaction, id));
     }
@@ -319,14 +356,15 @@ public sealed class SqliteTranscriptHistory : ITranscriptHistory
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO segments (record_id, position, start_ms, end_ms, text)
-            VALUES ($id, $position, $start, $end, $text);
+            INSERT INTO segments (record_id, position, start_ms, end_ms, text, speaker)
+            VALUES ($id, $position, $start, $end, $text, $speaker);
             """;
         command.Parameters.AddWithValue("$id", id);
         var position = command.Parameters.Add("$position", SqliteType.Integer);
         var start = command.Parameters.Add("$start", SqliteType.Integer);
         var end = command.Parameters.Add("$end", SqliteType.Integer);
         var text = command.Parameters.Add("$text", SqliteType.Text);
+        var speaker = command.Parameters.Add("$speaker", SqliteType.Integer);
 
         for (var i = 0; i < segments.Count; i++)
         {
@@ -334,6 +372,7 @@ public sealed class SqliteTranscriptHistory : ITranscriptHistory
             start.Value = (long)segments[i].Start.TotalMilliseconds;
             end.Value = (long)segments[i].End.TotalMilliseconds;
             text.Value = segments[i].Text;
+            speaker.Value = (object?)segments[i].Speaker ?? DBNull.Value;
             command.ExecuteNonQuery();
         }
     }

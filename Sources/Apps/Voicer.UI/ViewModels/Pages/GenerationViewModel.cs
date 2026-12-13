@@ -80,9 +80,9 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     private readonly Func<string, TimeSpan, IAudioPlayer> _createPlayer;
 
     /// <summary>
-    /// Opens the settings, where models and tools are installed.
+    /// Opens the settings at a place and lights it up, where models and tools are installed.
     /// </summary>
-    private readonly Action _openSettings;
+    private readonly Action<SettingsSection> _openSettings;
 
     /// <summary>
     /// The clock that measures how long a generation took.
@@ -224,10 +224,18 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     private string? _errorMessage;
 
     /// <summary>
-    /// Whether the problem is fixed in the settings (a missing model or tool).
+    /// The place of the settings that fixes the problem shown (a missing model or tool), or <see langword="null"/>.
     /// </summary>
     [ObservableProperty]
-    private bool _canFixInSettings;
+    [NotifyPropertyChangedFor(nameof(CanFixInSettings))]
+    private SettingsSection? _fixSection;
+
+    /// <summary>
+    /// Whether llama.cpp, which speaks, is not installed, as read when the page was shown: the page says so before the user
+    /// tries.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isEngineMissing;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GenerationViewModel"/> class.
@@ -242,7 +250,8 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// <param name="llamaCpp">The locator of llama.cpp.</param>
     /// <param name="preferences">Keeps the choices of the page.</param>
     /// <param name="createPlayer">Creates the player of a sound file of a known length.</param>
-    /// <param name="openSettings">Opens the settings.</param>
+    /// <param name="meter">Measures what the generation takes from the computer.</param>
+    /// <param name="openSettings">Opens the settings at a place and lights it up.</param>
     /// <param name="time">The clock that measures a generation; the system clock by default.</param>
     public GenerationViewModel(
         ILocalizer localizer,
@@ -255,7 +264,8 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         ILlamaCppLocator llamaCpp,
         IGenerationPreferencesStore preferences,
         Func<string, TimeSpan, IAudioPlayer> createPlayer,
-        Action openSettings,
+        ResourceMeterViewModel meter,
+        Action<SettingsSection> openSettings,
         TimeProvider? time = null)
         : base(localizer)
     {
@@ -268,12 +278,23 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         _llamaCpp = llamaCpp ?? throw new ArgumentNullException(nameof(llamaCpp));
         _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         _createPlayer = createPlayer ?? throw new ArgumentNullException(nameof(createPlayer));
+        Meter = meter ?? throw new ArgumentNullException(nameof(meter));
         _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
         _time = time ?? TimeProvider.System;
 
         _remembered = preferences.Load();
         _samplePath = File.Exists(_remembered.SamplePath) ? _remembered.SamplePath : null;
     }
+
+    /// <summary>
+    /// Gets what the generation takes from the computer while it runs, and what it took.
+    /// </summary>
+    public ResourceMeterViewModel Meter { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the problem shown is fixed in the settings.
+    /// </summary>
+    public bool CanFixInSettings => FixSection is not null;
 
     /// <summary>
     /// Gets the installed voice models.
@@ -417,6 +438,7 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// <inheritdoc />
     public override void Activate()
     {
+        IsEngineMissing = _llamaCpp.Locate() is null;
         RefreshModels();
         if (!_devicesRequested)
         {
@@ -541,7 +563,17 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
                     Progress = p;
                 }
             });
-            var result = await _runner.RunAsync(request, progress, _generation.Token);
+            GenerationResult result;
+            Meter.Start();
+            try
+            {
+                result = await _runner.RunAsync(request, progress, _generation.Token);
+            }
+            finally
+            {
+                Meter.Stop();
+            }
+
             _elapsed = _time.GetElapsedTime(started);
             Result = result;
             Player = new PlayerViewModel(Localizer, _createPlayer(result.AudioPath, result.Duration));
@@ -553,7 +585,7 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is FileNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or Win32Exception)
         {
-            ShowError(Localizer.Format("Generation.Failed", Localizer.Describe(ex)), false);
+            ShowError(Localizer.Format("Generation.Failed", Localizer.Describe(ex)));
         }
         finally
         {
@@ -602,7 +634,7 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
 
         if (!MediaFormats.IsSupported(path))
         {
-            ShowError(Localizer.Format("Transcription.Unsupported", Path.GetFileName(path)), false);
+            ShowError(Localizer.Format("Transcription.Unsupported", Path.GetFileName(path)));
 
             return;
         }
@@ -654,7 +686,7 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ShowError(Localizer.Format("Generation.SaveFailed", Localizer.Describe(ex)), false);
+            ShowError(Localizer.Format("Generation.SaveFailed", Localizer.Describe(ex)));
         }
     }
 
@@ -668,12 +700,25 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// Opens the settings, where a missing model or tool is installed.
+    /// Opens the settings at the place where a missing model or tool is installed, and lights it up.
+    /// </summary>
+    /// <param name="section">The place of the settings.</param>
+    [RelayCommand]
+    private void OpenSettings(SettingsSection section)
+    {
+        _openSettings(section);
+    }
+
+    /// <summary>
+    /// Opens the settings at the place that fixes the problem shown.
     /// </summary>
     [RelayCommand]
-    private void OpenSettings()
+    private void FixInSettings()
     {
-        _openSettings();
+        if (FixSection is { } section)
+        {
+            _openSettings(section);
+        }
     }
 
     /// <summary>
@@ -711,7 +756,7 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     {
         if (_llamaCpp.Locate() is null)
         {
-            ShowError(Localizer.Get("Generation.EngineMissing"), true);
+            ShowError(Localizer.Get("Generation.EngineMissing"), SettingsSection.LlamaCpp);
 
             return false;
         }
@@ -719,14 +764,14 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         if (!_store.IsInstalled(SelectedModel!))
         {
             RefreshModels();
-            ShowError(Localizer.Get("Generation.ModelGone"), true);
+            ShowError(Localizer.Get("Generation.ModelGone"), SettingsSection.VoiceModels);
 
             return false;
         }
 
         if (CanUseSample && HasSample && _ffmpeg.Locate() is null)
         {
-            ShowError(Localizer.Get("Transcription.FfmpegMissing"), true);
+            ShowError(Localizer.Get("Transcription.FfmpegMissing"), SettingsSection.Ffmpeg);
 
             return false;
         }
@@ -757,12 +802,12 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
             var kept = await _keeper.KeepAsync(result.Transcript, progress, cancellationToken);
             if (kept.AudioFailure is { } failure)
             {
-                ShowError(Localizer.Format("Generation.AudioNotKept", Localizer.Describe(failure)), false);
+                ShowError(Localizer.Format("Generation.AudioNotKept", Localizer.Describe(failure)));
             }
         }
         catch (IOException ex)
         {
-            ShowError(Localizer.Format("Transcription.SaveFailed", Localizer.Describe(ex)), false);
+            ShowError(Localizer.Format("Transcription.SaveFailed", Localizer.Describe(ex)));
         }
     }
 
@@ -816,10 +861,10 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// Shows a problem.
     /// </summary>
     /// <param name="message">The problem.</param>
-    /// <param name="canFixInSettings">Whether the settings fix it.</param>
-    private void ShowError(string message, bool canFixInSettings)
+    /// <param name="fix">The place of the settings that fixes it, or <see langword="null"/>.</param>
+    private void ShowError(string message, SettingsSection? fix = null)
     {
-        CanFixInSettings = canFixInSettings;
+        FixSection = fix;
         ErrorMessage = message;
     }
 }

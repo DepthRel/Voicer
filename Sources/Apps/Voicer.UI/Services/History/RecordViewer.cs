@@ -114,7 +114,7 @@ public sealed class RecordViewer : IRecordViewer
                         audio.Seek(focus.Start);
                     }
 
-                    player = new PlayerViewModel(_localizer, audio);
+                    player = new PlayerViewModel(_localizer, audio) { CanSync = true };
                 }
             }
             catch (IOException ex)

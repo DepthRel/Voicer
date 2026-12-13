@@ -3,6 +3,7 @@ using System.Text;
 using Voicer.Core.Enums;
 using Voicer.Core.Protocol;
 using Voicer.Core.Transcripts;
+using Voicer.Speech.Speakers;
 using Voicer.Speech.Whisper.Devices;
 using Voicer.Speech.Whisper.Engine;
 
@@ -92,7 +93,7 @@ public sealed class WorkerHost
             }
         }
 
-        var host = new WorkerHost(new GgmlDeviceProbe(), new WhisperSpeechEngine(), output);
+        var host = new WorkerHost(new GgmlDeviceProbe(), new WhisperSpeechEngine(new SherpaSpeakerDetector()), output);
 
         return await host.RunAsync(command, cancellation.Token).ConfigureAwait(false);
     }
@@ -201,6 +202,14 @@ public sealed class WorkerHost
             return EXIT_FAILED;
         }
 
+        if (commandLine.Speakers is { } speakers &&
+            new[] { speakers.SegmentationPath, speakers.EmbeddingPath }.FirstOrDefault(p => !File.Exists(p)) is { } missing)
+        {
+            WriteError(WorkerErrorCode.ModelNotFound, missing);
+
+            return EXIT_FAILED;
+        }
+
         try
         {
             var language = await _engine.TranscribeAsync(
@@ -208,6 +217,7 @@ public sealed class WorkerHost
                 commandLine.AudioPath!,
                 commandLine.DeviceIndex,
                 commandLine.DetectorPath,
+                commandLine.Speakers,
                 new Listener(this),
                 cancellationToken).ConfigureAwait(false);
             Write(new WorkerEvent(WorkerEventKind.Done) { Language = language });
@@ -221,6 +231,12 @@ public sealed class WorkerHost
         catch (ModelLoadException ex)
         {
             WriteError(WorkerErrorCode.ModelLoadFailed, ex.Message);
+
+            return EXIT_FAILED;
+        }
+        catch (SpeakerDetectorException ex)
+        {
+            WriteError(WorkerErrorCode.SpeakerModelLoadFailed, ex.Message);
 
             return EXIT_FAILED;
         }
@@ -262,6 +278,12 @@ public sealed class WorkerHost
     /// <param name="host">The host that writes the lines.</param>
     private sealed class Listener(WorkerHost host) : ITranscriptionListener
     {
+        /// <inheritdoc />
+        public void FindingSpeakers(double percent)
+        {
+            host.Write(new WorkerEvent(WorkerEventKind.FindingSpeakers) { Percent = Math.Clamp(percent, 0, 100) });
+        }
+
         /// <inheritdoc />
         public void ModelLoaded()
         {

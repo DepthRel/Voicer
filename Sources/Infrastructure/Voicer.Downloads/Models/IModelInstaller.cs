@@ -24,4 +24,13 @@ public interface IModelInstaller
     /// <param name="cancellationToken">Stops the download.</param>
     /// <returns>A task that completes when the detector is installed.</returns>
     Task InstallDetectorAsync(IProgress<DownloadProgress>? progress, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Downloads the two models that tell the speakers apart, <see cref="SpeechDetectorModel.SpeakerSegmentation"/> and
+    /// <see cref="SpeechDetectorModel.SpeakerEmbedding"/>, those that are not there yet.
+    /// </summary>
+    /// <param name="progress">Receives the progress of both downloads as one, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">Stops the download.</param>
+    /// <returns>A task that completes when both models are installed.</returns>
+    Task InstallSpeakerModelsAsync(IProgress<DownloadProgress>? progress, CancellationToken cancellationToken);
 }

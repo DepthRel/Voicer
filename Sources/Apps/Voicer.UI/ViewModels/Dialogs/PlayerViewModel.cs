@@ -146,6 +146,17 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     public bool IsMuted => Volume <= 0;
 
     /// <summary>
+    /// Gets a value indicating whether the player plays the sound of a text, so it offers to bring the text to the moment
+    /// being played (<see cref="SyncCommand"/>). A sound without a text on the screen does not offer it.
+    /// </summary>
+    public bool CanSync { get; init; }
+
+    /// <summary>
+    /// Raised when the user asks to bring the text to the moment being played.
+    /// </summary>
+    public event EventHandler? SyncRequested;
+
+    /// <summary>
     /// Follows the sound: applies a position chosen on the slider, then shows where the player is and what it does.
     /// </summary>
     public void Refresh()
@@ -161,6 +172,19 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(TimeText));
         IsPlaying = _player.State == PlaybackState.Playing;
         Error = _player.Failure is { } failure ? _localizer.Format("Player.Failed", _localizer.Describe(failure)) : null;
+    }
+
+    /// <summary>
+    /// Moves the sound to a moment at once, playing or not, and asks the text to come to it, as the button of the
+    /// synchronization does.
+    /// </summary>
+    /// <param name="moment">The moment; it is kept inside the sound.</param>
+    public void SeekAndSync(TimeSpan moment)
+    {
+        _pendingSeek = null;
+        _player.Seek(TimeSpan.FromSeconds(Math.Clamp(moment.TotalSeconds, 0, DurationSeconds)));
+        Refresh();
+        Sync();
     }
 
     /// <summary>
@@ -248,6 +272,15 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private void Forward()
     {
         Jump(_jump);
+    }
+
+    /// <summary>
+    /// Asks to bring the text to the moment being played: the window of the text places the phrase in its middle.
+    /// </summary>
+    [RelayCommand]
+    private void Sync()
+    {
+        SyncRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

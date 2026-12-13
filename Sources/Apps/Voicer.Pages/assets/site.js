@@ -278,9 +278,27 @@
 
   apply(languages ? languages.detect() : 'en');
 
+  // The application offers a newer version with a link to this page that names the package it needs, for example
+  // ?download=windows.url: the page downloads that package of the latest release at once. Only the known systems and
+  // fields of updates.json are taken, and only an https address from that file is opened.
+  function startRequestedDownload() {
+    var match = /^(windows|linux|macos)\.(url|zip|deb|intel)$/.exec(new URLSearchParams(window.location.search).get('download') || '');
+    var entry = match && release && release[match[1]];
+    var url = entry && safeUrl(entry[match[2]]);
+    if (url) {
+      window.location.href = url;
+    }
+  }
+
   // The latest release: the download buttons lead straight to its files.
   fetch('updates.json', { cache: 'no-cache' })
     .then(function (response) { return response.ok ? response.json() : null; })
-    .then(function (json) { if (json && typeof json === 'object') { release = json; showDownloads(); } })
+    .then(function (json) {
+      if (json && typeof json === 'object') {
+        release = json;
+        showDownloads();
+        startRequestedDownload();
+      }
+    })
     .catch(function () { /* the buttons keep leading to the releases page */ });
 })();

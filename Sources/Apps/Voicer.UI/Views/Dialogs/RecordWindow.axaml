@@ -4,6 +4,8 @@
         xmlns:vm="using:Voicer.UI.ViewModels.Dialogs"
         xmlns:controls="using:Voicer.UI.Controls"
         xmlns:views="using:Voicer.UI.Views.Controls"
+        xmlns:items="using:Voicer.UI.ViewModels.Items"
+        xmlns:speakers="using:Voicer.Core.Speakers"
         x:Class="Voicer.UI.Views.Dialogs.RecordWindow"
         x:DataType="vm:RecordViewModel"
         Title="{Binding Title}"
@@ -20,32 +22,99 @@
         <TextBlock Classes="muted" Text="{Binding Details}" TextWrapping="Wrap" />
       </StackPanel>
 
-      <!-- The player of the kept sound: back, play or pause, forward, the position, the volume and the speed. -->
-      <Border Grid.Row="1" Classes="card" Padding="16,12" Margin="0,0,0,12" IsVisible="{Binding HasPlayer}">
-        <views:PlayerView DataContext="{Binding Player}" />
-      </Border>
+      <StackPanel Grid.Row="1">
+        <!-- The player of the kept sound: back, play or pause, forward, the position, the volume and the speed. -->
+        <Border Classes="card" Padding="16,12" Margin="0,0,0,12" IsVisible="{Binding HasPlayer}">
+          <views:PlayerView DataContext="{Binding Player}" />
+        </Border>
 
-      <TextBlock Grid.Row="1" Classes="muted" Margin="0,0,0,12" TextWrapping="Wrap"
-                 Text="{Binding AudioNote}" IsVisible="{Binding HasAudioNote}" />
+        <TextBlock Classes="muted" Margin="0,0,0,12" TextWrapping="Wrap"
+                   Text="{Binding AudioNote}" IsVisible="{Binding HasAudioNote}" />
+
+        <!-- The voices of the record, a card like the player above it: a pill per voice with its name, typed in place; a
+             new name is kept on Enter or when the pill is left, and two voices named alike are shown as one speaker.
+             However many voices there are, they take at most two rows and scroll, so the text below keeps its place. -->
+        <Border Classes="card" Padding="16,10,16,4" Margin="0,0,0,12" IsVisible="{Binding HasSpeakers}">
+          <Grid ColumnDefinitions="Auto,*">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,5,16,0"
+                        Background="Transparent" ToolTip.Tip="{loc:Loc Record.SpeakersHint}">
+              <controls:IconView Classes="small" IconKey="Icon.Voices" Foreground="{StaticResource AccentHoverBrush}" />
+              <TextBlock Classes="section" FontSize="13" VerticalAlignment="Center" Text="{loc:Loc Record.Speakers}" />
+              <Border Classes="tag accent" Padding="7,1">
+                <TextBlock Text="{Binding Speakers.Count}" />
+              </Border>
+            </StackPanel>
+            <ScrollViewer Grid.Column="1" MaxHeight="72" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding Speakers}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="items:SpeakerItemViewModel">
+                    <Border Classes="voice-chip">
+                      <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="{StaticResource AccentHoverBrush}" />
+                        <TextBox Classes="bare"
+                                 Text="{Binding Name}"
+                                 MaxLength="{x:Static speakers:SpeakerNames.MAX_LENGTH}"
+                                 IsReadOnly="{Binding !CanRename}"
+                                 LostFocus="OnSpeakerLostFocus"
+                                 ToolTip.Tip="{Binding Label}"
+                                 AutomationProperties.Name="{Binding Label}">
+                          <TextBox.KeyBindings>
+                            <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
+                          </TextBox.KeyBindings>
+                        </TextBox>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+      </StackPanel>
 
       <!-- The text, selectable; opened from the search, the found passage is marked and scrolled to; as the sound plays,
-           the phrase being said is marked and kept in view. The menu corrects a word or a selection and takes a
-           correction back; a corrected place tells what was recognized there. -->
+           the phrase being said is marked and kept in view. The menu brings the sound to the clicked word, corrects a word
+           or a selection and takes a correction back; a corrected place tells what was recognized there. -->
       <Border Grid.Row="2" Classes="card" Padding="0">
         <ScrollViewer x:Name="TextScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <Panel>
             <SelectableTextBlock x:Name="TextView" TextWrapping="Wrap" FontSize="14" LineHeight="22" Padding="14,10"
                                  controls:TextMarks.Source="{Binding Marked}"
+                                 ContextFlyout="{x:Null}"
                                  ContextRequested="OnTextContextRequested"
                                  PointerMoved="OnTextPointerMoved"
                                  AutomationProperties.Name="{loc:Loc Result.Text}">
               <SelectableTextBlock.ContextMenu>
                 <ContextMenu>
-                  <MenuItem Header="{loc:Loc Record.Copy}" Click="OnCopyClick" />
+                  <MenuItem Header="{loc:Loc Record.SyncHere}" Command="{Binding SyncHereCommand}" IsVisible="{Binding HasPlayer}"
+                            ToolTip.Tip="{loc:Loc Record.SyncHereHint}">
+                    <MenuItem.Icon>
+                      <controls:IconView Classes="small" IconKey="Icon.Locate" Foreground="{StaticResource AccentHoverBrush}" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <Separator IsVisible="{Binding HasPlayer}" />
+                  <MenuItem Header="{loc:Loc Record.Copy}" Click="OnCopyClick">
+                    <MenuItem.Icon>
+                      <controls:IconView Classes="small" IconKey="Icon.Copy" />
+                    </MenuItem.Icon>
+                  </MenuItem>
                   <MenuItem Header="{loc:Loc Record.Correct}" Command="{Binding BeginCorrectionCommand}"
-                            IsVisible="{Binding CanCorrect}" />
+                            IsVisible="{Binding CanCorrect}">
+                    <MenuItem.Icon>
+                      <controls:IconView Classes="small" IconKey="Icon.Edit" />
+                    </MenuItem.Icon>
+                  </MenuItem>
                   <MenuItem Header="{loc:Loc Record.Revert}" Command="{Binding RevertCommand}"
-                            IsVisible="{Binding CanRevertHere}" />
+                            IsVisible="{Binding CanRevertHere}">
+                    <MenuItem.Icon>
+                      <controls:IconView Classes="small" IconKey="Icon.Undo" />
+                    </MenuItem.Icon>
+                  </MenuItem>
                 </ContextMenu>
               </SelectableTextBlock.ContextMenu>
             </SelectableTextBlock>

@@ -33,6 +33,22 @@ public sealed class PlayerViewModelTests
     }
 
     /// <summary>
+    /// Only a player of the sound of a text offers to synchronize it; the command asks the window of the text to.
+    /// </summary>
+    [Fact]
+    public void Sync_AsksTheTextToFollow()
+    {
+        var synced = new PlayerViewModel(TestTexts.Russian, _player) { CanSync = true };
+        var asked = 0;
+        synced.SyncRequested += (_, _) => asked++;
+
+        synced.SyncCommand.Execute(null);
+
+        asked.Should().Be(1);
+        _view.CanSync.Should().BeFalse();
+    }
+
+    /// <summary>
     /// The speeds go from twice as slow to twice as fast, worded short in the numbers of the language; the normal one is
     /// chosen.
     /// </summary>

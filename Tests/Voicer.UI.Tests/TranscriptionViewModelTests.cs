@@ -1,18 +1,23 @@
 using FluentAssertions;
 using NSubstitute;
 using Voicer.Core.Devices;
+using Voicer.Core.Diagnostics;
 using Voicer.Core.Enums;
 using Voicer.Core.History;
 using Voicer.Core.Models;
 using Voicer.Core.Summaries;
 using Voicer.Core.Transcripts;
 using Voicer.Media.Ffmpeg;
+using Voicer.Speech.Speakers;
+using Voicer.UI.Enums;
+using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.History;
 using Voicer.UI.Services.Summaries;
 using Voicer.UI.Services.Transcription;
 using Voicer.UI.Services.Worker;
 using Voicer.UI.ViewModels.Dialogs;
+using Voicer.UI.ViewModels.Items;
 using Voicer.UI.ViewModels.Pages;
 
 namespace Voicer.UI.Tests;
@@ -73,6 +78,26 @@ public sealed class TranscriptionViewModelTests
     private readonly ISpeechDetectorSource _detector = Substitute.For<ISpeechDetectorSource>();
 
     /// <summary>
+    /// Gives the recognition the models of the speakers; they are ready unless a test says otherwise.
+    /// </summary>
+    private readonly ISpeakerModelSource _speakerModels = Substitute.For<ISpeakerModelSource>();
+
+    /// <summary>
+    /// Keeps the choices about the speakers; none are kept unless a test says otherwise.
+    /// </summary>
+    private readonly ISpeakerPreferencesStore _speakerPreferences = Substitute.For<ISpeakerPreferencesStore>();
+
+    /// <summary>
+    /// The processes of the recognition the meter reads; none runs unless a test says otherwise.
+    /// </summary>
+    private readonly IProcessSampler _processes = Substitute.For<IProcessSampler>();
+
+    /// <summary>
+    /// The places of the settings the page opened, in order.
+    /// </summary>
+    private readonly List<SettingsSection> _opened = [];
+
+    /// <summary>
     /// The page under test.
     /// </summary>
     private readonly TranscriptionViewModel _page;
@@ -84,20 +109,13 @@ public sealed class TranscriptionViewModelTests
     {
         _inspector.InspectAsync(default!, default).ReturnsForAnyArgs(call => call.Arg<string>() is { } path ? new SourceFile(Path.GetFullPath(path), 1024) : null!);
         _detector.IsReady.Returns(true);
-        _detector.PrepareAsync(default).ReturnsForAnyArgs("vad.bin");
-        _page = new TranscriptionViewModel(
-            TestTexts.English,
-            _store,
-            _worker,
-            _runner,
-            _dialogs,
-            _keeper,
-            _viewer,
-            _summaries,
-            _ffmpeg,
-            _inspector,
-            _detector,
-            () => { });
+        _detector.File.Returns("vad.bin");
+        _speakerModels.IsReady.Returns(true);
+        _speakerModels.SegmentationFile.Returns("seg.onnx");
+        _speakerModels.EmbeddingFile.Returns("emb.onnx");
+        _processes.Sample().Returns([]);
+        _speakerPreferences.Load().Returns(SpeakerPreferences.Default);
+        _page = Page();
     }
 
     /// <summary>
@@ -283,8 +301,11 @@ public sealed class TranscriptionViewModelTests
         await _page.SummarizeCommand.ExecuteAsync(null);
 
         _page.ErrorMessage.Should().Be(TestTexts.English.Get("Summary.NotConfigured"));
-        _page.CanFixInSettings.Should().BeTrue();
+        _page.FixSection.Should().Be(SettingsSection.Summaries);
         await _summaries.DidNotReceiveWithAnyArgs().SummarizeKeptAsync(default, default, default);
+
+        _page.FixInSettingsCommand.Execute(null);
+        _opened.Should().Equal(SettingsSection.Summaries);
     }
 
     /// <summary>
@@ -385,22 +406,27 @@ public sealed class TranscriptionViewModelTests
     }
 
     /// <summary>
-    /// A detector that cannot be downloaded does not stop the recognition: the whole sound is recognized and the page
-    /// says why phrases may be made up.
+    /// A detector that is not downloaded is not downloaded by the recognition: the page says what it costs before, with the
+    /// way to the settings, and the whole sound is recognized.
     /// </summary>
     /// <returns>A task that completes with the test.</returns>
     [Fact]
-    public async Task Recognize_WithoutTheDetector_RecognizesAndSaysSo()
+    public async Task Recognize_WithoutTheDetector_RecognizesWithoutDownloading()
     {
+        _detector.IsReady.Returns(false);
         var transcript = await PrepareRecognitionAsync();
         _keeper.KeepAsync(default!, default, default).ReturnsForAnyArgs(new KeptRecord(7, true, null));
-        _detector.PrepareAsync(default).ReturnsForAnyArgs(Task.FromException<string>(new HttpRequestException("offline")));
 
+        _page.IsDetectorMissing.Should().BeTrue();
         await _page.RecognizeCommand.ExecuteAsync(null);
 
         await _runner.Received(1).RunAsync(Arg.Is<TranscriptionRequest>(r => r.DetectorPath == null), Arg.Any<IProgress<TranscriptionProgress>?>(), Arg.Any<CancellationToken>());
+        await _detector.DidNotReceiveWithAnyArgs().InstallAsync(default, default);
         _page.Result.Should().Be(transcript);
-        _page.ErrorMessage.Should().Be(TestTexts.English.Format("Transcription.DetectorMissing", "offline"));
+        _page.HasError.Should().BeFalse();
+
+        _page.OpenSettingsCommand.Execute(SettingsSection.SpeechDetector);
+        _opened.Should().Equal(SettingsSection.SpeechDetector);
     }
 
     /// <summary>
@@ -422,6 +448,171 @@ public sealed class TranscriptionViewModelTests
 
         await _page.RecognizeCommand.ExecuteAsync(null);
         _page.ShowsResultNotice.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A recognition that tells the speakers apart passes the models and the chosen count, and names the voices of the
+    /// result in the language of the user.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Recognize_WithSpeakers_PassesTheModelsAndNamesTheVoices()
+    {
+        await PrepareRecognitionAsync();
+        var voiced = new Transcript("talk.mp3", "Whisper", "CPU", "en", DateTimeOffset.UnixEpoch,
+        [
+            new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), "Are you sure?", 0),
+            new TranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), "Absolutely!", 1),
+        ]);
+        _runner.RunAsync(default!, default, default).ReturnsForAnyArgs(voiced);
+        _keeper.KeepAsync(default!, default, default).ReturnsForAnyArgs(new KeptRecord(7, true, null));
+        _page.FindsSpeakers = true;
+        _page.SpeakerCountIndex = 2;
+
+        await _page.RecognizeCommand.ExecuteAsync(null);
+
+        await _runner.Received(1).RunAsync(
+            Arg.Is<TranscriptionRequest>(r => r.Speakers == new SpeakerSearch("seg.onnx", "emb.onnx", 3)),
+            Arg.Any<IProgress<TranscriptionProgress>?>(),
+            Arg.Any<CancellationToken>());
+        _page.Result!.Speakers.Should().Equal(TestTexts.English.Format("Speaker.Default", 1), TestTexts.English.Format("Speaker.Default", 2));
+        _page.HasError.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Without the choice the speakers are not told apart and their models are not asked for.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Recognize_WithoutSpeakers_DoesNotAskForTheirModels()
+    {
+        var transcript = await PrepareRecognitionAsync();
+        _keeper.KeepAsync(default!, default, default).ReturnsForAnyArgs(new KeptRecord(7, true, null));
+
+        await _page.RecognizeCommand.ExecuteAsync(null);
+
+        await _runner.Received(1).RunAsync(Arg.Is<TranscriptionRequest>(r => r.Speakers == null), Arg.Any<IProgress<TranscriptionProgress>?>(), Arg.Any<CancellationToken>());
+        _page.Result.Should().Be(transcript);
+        _page.Result!.Speakers.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The user asked for the voices, so models that are not downloaded stop the recognition, which never downloads them,
+    /// and the problem leads to the place of the settings where they are downloaded.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Recognize_WithoutTheSpeakerModels_StopsAndLeadsToTheSettings()
+    {
+        await PrepareRecognitionAsync();
+        _page.FindsSpeakers = true;
+        _speakerModels.IsReady.Returns(false);
+
+        await _page.RecognizeCommand.ExecuteAsync(null);
+
+        await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default, default);
+        await _speakerModels.DidNotReceiveWithAnyArgs().InstallAsync(default, default);
+        _page.ErrorMessage.Should().Be(TestTexts.English.Get("Transcription.SpeakersMissing"));
+        _page.FixSection.Should().Be(SettingsSection.SpeakerModels);
+        _page.IsBusy.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Turning the voices on while their models are not downloaded opens the settings where they are, and keeps the
+    /// choice; with the models there, or when the choice is only read at the start, nothing opens.
+    /// </summary>
+    [Fact]
+    public void FindsSpeakers_WithoutTheModels_LeadsToTheSettings()
+    {
+        _speakerModels.IsReady.Returns(false);
+        _speakerPreferences.Load().Returns(new SpeakerPreferences(true, 0));
+        var page = Page();
+        _opened.Should().BeEmpty();
+
+        page.FindsSpeakers = false;
+        page.FindsSpeakers = true;
+
+        _opened.Should().Equal(SettingsSection.SpeakerModels);
+        page.FindsSpeakers.Should().BeTrue();
+
+        _speakerModels.IsReady.Returns(true);
+        page.FindsSpeakers = false;
+        page.FindsSpeakers = true;
+        _opened.Should().HaveCount(1);
+    }
+
+    /// <summary>
+    /// While the recognition runs the page shows what it takes from the computer; once it ended, what it took at most.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Recognize_MeasuresWhatItTakes()
+    {
+        var transcript = await PrepareRecognitionAsync();
+        _keeper.KeepAsync(default!, default, default).ReturnsForAnyArgs(new KeptRecord(7, true, null));
+        _processes.Sample().Returns([new ProcessSample(5, 3L << 30, TimeSpan.Zero)]);
+        string? during = null;
+        _runner.RunAsync(default!, default, default).ReturnsForAnyArgs(async _ =>
+        {
+            await _page.Meter.RefreshAsync();
+            during = _page.Meter.MemoryText;
+
+            return transcript;
+        });
+
+        await _page.RecognizeCommand.ExecuteAsync(null);
+
+        during.Should().Be(TestTexts.English.Format("Metrics.Memory", TestTexts.English.Format("Units.Gigabytes", 3.0)));
+        _page.Meter.IsMeasuring.Should().BeFalse();
+        _page.Meter.HasUsage.Should().BeFalse();
+        _page.Meter.SummaryText.Should().Be(TestTexts.English.Format("Metrics.PeakMemory", TestTexts.English.Format("Units.Gigabytes", 3.0)));
+    }
+
+    /// <summary>
+    /// The choices about the speakers are read when the page opens and kept when the user changes them.
+    /// </summary>
+    [Fact]
+    public void SpeakerChoices_AreRememberedBetweenStarts()
+    {
+        _speakerPreferences.Load().Returns(new SpeakerPreferences(true, 4));
+
+        var page = Page();
+
+        page.FindsSpeakers.Should().BeTrue();
+        page.SpeakerCountIndex.Should().Be(3);
+        page.SpeakerCounts[page.SpeakerCountIndex].Should().Be("4");
+        page.SpeakerCounts[0].Should().Be(TestTexts.English.Get("Transcription.SpeakersAuto"));
+        _speakerPreferences.DidNotReceiveWithAnyArgs().Save(default!);
+
+        page.SpeakerCountIndex = 0;
+        page.FindsSpeakers = false;
+
+        _speakerPreferences.Received(1).Save(new SpeakerPreferences(true, 0));
+        _speakerPreferences.Received(1).Save(new SpeakerPreferences(false, 0));
+    }
+
+    /// <summary>
+    /// Builds the page over the fakes of the test.
+    /// </summary>
+    /// <returns>The page.</returns>
+    private TranscriptionViewModel Page()
+    {
+        return new TranscriptionViewModel(
+            TestTexts.English,
+            _store,
+            _worker,
+            _runner,
+            _dialogs,
+            _keeper,
+            _viewer,
+            _summaries,
+            _ffmpeg,
+            _inspector,
+            _detector,
+            _speakerModels,
+            _speakerPreferences,
+            new ResourceMeterViewModel(TestTexts.English, new ResourceMeter(_processes, Substitute.For<IVideoMemoryReader>(), TimeProvider.System)),
+            _opened.Add);
     }
 
     /// <summary>

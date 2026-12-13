@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Voicer.Speech.Speakers;
 using Voicer.Speech.Whisper.Worker;
 
 namespace Voicer.Speech.Whisper.Tests;
@@ -42,6 +43,33 @@ public sealed class WorkerCommandLineTests
     }
 
     /// <summary>
+    /// A recognition may ask to tell the speakers apart with both models and a count of voices; without a count the count
+    /// is found out.
+    /// </summary>
+    [Fact]
+    public void TryParse_ReadsTheSpeakers()
+    {
+        string[] line = ["transcribe", "--model", "m.bin", "--audio", "a.wav", "--segmentation", "s.onnx", "--embedding", "e.onnx"];
+
+        WorkerCommandLine.TryParse([.. line, "--speakers", "3"], out var counted, out _).Should().BeTrue();
+        WorkerCommandLine.TryParse(line, out var found, out _).Should().BeTrue();
+
+        counted!.Speakers.Should().Be(new SpeakerSearch("s.onnx", "e.onnx", 3));
+        found!.Speakers.Should().Be(new SpeakerSearch("s.onnx", "e.onnx", SpeakerSearch.AUTO_COUNT));
+    }
+
+    /// <summary>
+    /// Without the models of the speakers a recognition does not tell them apart.
+    /// </summary>
+    [Fact]
+    public void TryParse_WithoutSpeakerModels_DoesNotTellThemApart()
+    {
+        WorkerCommandLine.TryParse(["transcribe", "--model", "m.bin", "--audio", "a.wav"], out var commandLine, out _).Should().BeTrue();
+
+        commandLine!.Speakers.Should().BeNull();
+    }
+
+    /// <summary>
     /// Command lines that cannot be run are refused with a reason.
     /// </summary>
     /// <param name="line">The command line, its arguments separated by spaces.</param>
@@ -52,6 +80,10 @@ public sealed class WorkerCommandLineTests
     [InlineData("transcribe --model m.bin --audio a.wav --device gpu")]
     [InlineData("transcribe --model m.bin --audio a.wav --device -2")]
     [InlineData("transcribe --model")]
+    [InlineData("transcribe --model m.bin --audio a.wav --segmentation s.onnx")]
+    [InlineData("transcribe --model m.bin --audio a.wav --embedding e.onnx")]
+    [InlineData("transcribe --model m.bin --audio a.wav --segmentation s.onnx --embedding e.onnx --speakers -1")]
+    [InlineData("transcribe --model m.bin --audio a.wav --segmentation s.onnx --embedding e.onnx --speakers two")]
     public void TryParse_RefusesInvalidLines(string line)
     {
         var args = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);

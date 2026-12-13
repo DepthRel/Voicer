@@ -52,6 +52,22 @@ public static class WorkerProtocol
     public const string DETECTOR_OPTION = "--vad";
 
     /// <summary>
+    /// The option with the path of the model that finds where and how many people speak; together with
+    /// <see cref="EMBEDDING_OPTION"/> it asks to tell the speakers apart.
+    /// </summary>
+    public const string SEGMENTATION_OPTION = "--segmentation";
+
+    /// <summary>
+    /// The option with the path of the model of voice prints that tells the voices apart.
+    /// </summary>
+    public const string EMBEDDING_OPTION = "--embedding";
+
+    /// <summary>
+    /// The option with how many voices the sound has; <c>0</c> or no option finds it out.
+    /// </summary>
+    public const string SPEAKERS_OPTION = "--speakers";
+
+    /// <summary>
     /// The options of the JSON lines: compact, names in camel case, enumerations by name.
     /// </summary>
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)

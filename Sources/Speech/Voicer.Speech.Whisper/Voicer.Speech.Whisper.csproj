@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Core\Voicer.Core\Voicer.Core.csproj" />
+    <ProjectReference Include="..\Voicer.Speech.Speakers\Voicer.Speech.Speakers.csproj" />
   </ItemGroup>
 
 </Project>

@@ -57,7 +57,12 @@
           <Arc Classes="busy-ring" Width="12" Height="12" VerticalAlignment="Center" IsVisible="{Binding IsWorking}" />
           <TextBlock Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding Status}" />
         </StackPanel>
-        <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding HasError}" />
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasError}">
+          <TextBlock Classes="danger" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding Error}" />
+          <Button Grid.Column="1" Classes="outline" Padding="10,3" MinHeight="26" Margin="10,0,0,0" VerticalAlignment="Center"
+                  Content="{loc:Loc Transcription.OpenSettings}" Command="{Binding OpenSummarySettingsCommand}"
+                  IsVisible="{Binding NeedsSummaryModel}" />
+        </Grid>
 
         <Border Classes="card" IsVisible="{Binding HasAnswer}">
           <StackPanel Spacing="8">

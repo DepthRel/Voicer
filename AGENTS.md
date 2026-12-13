@@ -108,7 +108,8 @@ Sources/
   Infrastructure/  downloads checked by SHA-256 (Voicer.Downloads), FFmpeg: finding, installing, extracting the sound
                    (Voicer.Media), the SQLite database of the history
                    (Voicer.Storage), the player of the kept sound (Voicer.Audio), the client of servers of
-                   language models for summaries (Voicer.LanguageModels)
+                   language models for summaries (Voicer.LanguageModels), the memory of the video card a process
+                   holds (Voicer.Diagnostics)
   Speech/          speech engines: Whisper through Whisper.net, the device list and the worker host
                    (Voicer.Speech.Whisper); text to speech and the embeddings of the search through the pinned
                    llama.cpp (Voicer.Speech.Llama)

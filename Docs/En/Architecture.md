@@ -11,12 +11,14 @@ tabs are Transcription, Generation, History and Settings.
 |---|---|
 | `Sources/Core/Voicer.Localization` | language packs (`Languages/<code>.json`), `ILocalizer`, `LocalizedError` |
 | `Sources/Core/Voicer.Core` | the data folders (`AppPaths`), the catalog of models and their store, compute devices, transcripts and their Markdown export, the history of the recognitions (`ITranscriptHistory`), media formats, the protocol of the worker |
-| `Sources/Infrastructure/Voicer.Downloads` | downloads over HTTPS that resume after a break and are checked by size and SHA-256; the installer of models |
+| `Sources/Infrastructure/Voicer.Downloads` | downloads over HTTPS that resume after a break and are checked by size and SHA-256; the installer of models; the reading of the latest release from the project page (`ReleaseFeed`) |
 | `Sources/Infrastructure/Voicer.Media` | FFmpeg: finding it, installing the pinned build on Windows, extracting the sound of any file as 16 kHz mono WAV, compressing it to Opus for the history, decoding a kept sound for the player |
 | `Sources/Infrastructure/Voicer.Storage` | the database of the data folder (SQLite, `Data/voicer.db`): the history of the recognitions and their sound |
 | `Sources/Infrastructure/Voicer.LanguageModels` | the client of servers of language models with the OpenAI-compatible API (LM Studio, Ollama, llama.cpp, Jan): the list of models, streamed answers |
 | `Sources/Infrastructure/Voicer.Audio` | the player of a kept sound: `AudioPlayer` over the FFmpeg decoder and the sound device (OpenAL Soft) |
+| `Sources/Infrastructure/Voicer.Diagnostics` | what a process takes from the computer beyond what .NET tells: the memory of the video card, from the counters of Windows (pdh.dll) and the DRM statistics of Linux |
 | `Sources/Speech/Voicer.Speech.Whisper` | Whisper through Whisper.net: the list of devices, the recognition, the worker host |
+| `Sources/Speech/Voicer.Speech.Speakers` | telling the speakers apart with sherpa-onnx (`SherpaSpeakerDetector`), on the processor, in the worker process |
 | `Sources/Speech/Voicer.Speech.Llama` | text to speech with llama.cpp: its pinned build and installation, the arguments of llama-tts and the synthesizer that runs it per piece of text; the llama-servers of the models of Voicer (`LlamaModelServer`): of the search by meaning (`LlamaEmbeddingServer`) and of the summaries (`LlamaChatServer`), their state and their stop |
 | `Sources/Apps/Voicer.UI` | the Avalonia application (MVVM with CommunityToolkit.Mvvm); the same program is the worker |
 | `Sources/Apps/Voicer.Pages` | the project page: static files published by GitHub Pages |
@@ -29,8 +31,9 @@ Dependencies point inwards: Core knows no UI, network or engine.
 file (mp3, mp4, mkv, …)
   └─ FfmpegAudioExtractor ── ffmpeg ──► Data/Temp/<guid>.wav (16 kHz, mono, 16-bit)
        └─ ProcessWorkerClient ── Voicer.UI --worker --parent <pid> transcribe --model … --audio … --device <n>
-            └─ WorkerHost ─ WhisperSpeechEngine (Whisper.net, whisper.cpp)
-                 stdout: one JSON object per line: ModelLoaded, Progress, Segment…, Done | Error
+            │                       [--vad …] [--segmentation … --embedding … --speakers <n>]
+            └─ WorkerHost ─ WhisperSpeechEngine (Whisper.net, whisper.cpp; SherpaSpeakerDetector)
+                 stdout: one JSON object per line: FindingSpeakers…, ModelLoaded, Progress, Segment…, Done | Error
        ◄─ Transcript (segments, detected language) ── the WAV is removed
 ```
 
@@ -47,13 +50,46 @@ as `whisper-cli` does, with the fallback to a higher temperature (step 0.2) for 
 or more that repeats one of the last three pieces word for word.
 
 Before the model, a detector of speech finds where someone speaks: Silero VAD 6.2.0 in the ggml format
-(`SpeechDetectorModel`, 0.9 MB, pinned like every download, kept in `Data/Models/silero-vad`), run by whisper.cpp on
-the processor. `SpeechMap` joins the stretches of speech with pauses of 0.3 s, the model recognizes only them, and the
-times of every piece are turned back into those of the file. Silence, music and noise never reach the model, so it
-makes up nothing for them (Whisper writes "Thank you." over silence), and a long pause costs no time. A file without
-speech gives an empty text. The detector comes with the first Whisper model; a model downloaded before that gets it on
-the first recognition (`SpeechDetectorSource`). When it cannot be downloaded, the whole sound is recognized and the
-page says so.
+(`SpeechDetectorModel`, 0.9 MB, pinned like every download, kept in `Data/Models/silero-vad`), run by whisper.cpp on the
+processor. `SpeechMap` joins the stretches of speech with pauses of 0.3 s, the model recognizes only them, and the times
+of every piece are turned back into those of the file. Silence, music and noise never reach the model, so it makes up
+nothing for them (Whisper writes "Thank you." over silence), and a long pause costs no time. A file without speech gives
+an empty text. The detector comes with the first Whisper model and can be downloaded in the settings by itself; the
+recognition never downloads it. Without it the whole sound is recognized, and the page says so beforehand, with the way
+to the settings (`SpeechDetectorSource`).
+
+## Speakers
+
+With **Tell the speakers apart** on the Transcription tab, the text is written by speaker: `[Voice 1]: Are you sure?`,
+`[Voice 2]: Absolutely!`. The worker finds the turns of the voices in the whole original sound before the model is
+loaded (`SherpaSpeakerDetector`, sherpa-onnx 2.0.4 with its ONNX Runtime, on the processor, so the video card stays for
+Whisper): pyannote segmentation 3.0 of sherpa-onnx finds the turns, where someone speaks and where the voice changes
+(its window moves by half its length, `WindowShiftRatio`, five times less work than its default); the ERes2Net model of
+3D-Speaker (trained on VoxCeleb, speakers of many languages) gives every turn, a long one in windows of 10 s, a print of
+its voice; and `SpeakerClustering` (Core) groups the prints. The clustering of sherpa-onnx is not used: it joins two
+groups only when all their prints are close (complete linkage), so on a long recording with noise one voice fell apart
+into dozens (139 voices on an hour-long thesis defence of about six speakers). `SpeakerClustering` starts from the
+prints of stretches of 2 s and more and joins the closest groups while their prints are, on average pair by pair, at a
+cosine of at least 0.4 (average linkage; on the samples prints of one voice lay at 0.7 in the middle, of two voices at
+0.1; the cosine of the means would not do, as the mean of a large group of several voices drifts to the sound of the
+room, which every voice shares); then every print goes to the closest mean, the means are taken again over all prints
+and close voices are joined, until nothing changes; a short print close to no voice takes the voice of its neighbours in
+time. Without a count chosen by the user at most 10 voices are found, and a voice with less than 1 % of the speech (at
+least 2 s) joins the voice closest to it; a chosen count (2 to 10) is kept as it is. Both models are pinned
+(`SpeechDetectorModel.SpeakerSegmentation`, `SpeakerEmbedding`; 6 and 26 MB, `Data/Models/speakers`) and downloaded in
+the settings only (`SpeakerModelSource`): turning the voices on without them opens the settings at their place, and a
+recognition that asks for the voices without them stops and leads there. sherpa-onnx takes paths as narrow strings, so
+on Windows a path outside ASCII goes as its short 8.3 form (`NativePaths`). The search reports its progress
+(`FindingSpeakers`); on the processor of the development machine an hour of sound takes about three minutes.
+
+Whisper then gives the moments of every token, and `SpeakerAssigner` (Core) gives every phrase its voice: the voice that
+speaks at the middle of each token, the nearest one in a pause; a phrase whose voice changes is cut where a word begins,
+and a piece shorter than 0.3 s joins its neighbour. A phrase without token moments gets the voice that speaks longest
+over it. The voices are numbered in the order they first speak, and the page names them "Voice 1", "Voice 2" in the
+language of the interface (`Speaker.Default`). `TranscriptLayout` writes a paragraph per turn under the name, `[Name]:
+phrase`, the next phrases of the turn on lines of their own; the name is not part of any phrase, so the marks of the
+player, the corrections and the search never touch it, and two voices named alike make one speaker. The Markdown export
+writes `**Name:** text`.
 
 ## Why a worker process
 
@@ -89,6 +125,12 @@ opens a window with a card per model (`ModelCatalogViewModel`, `ModelsWindow`). 
 marked as received; a model that runs well on the processor alone (Whisper Small, Kokoro) carries that as an
 advantage. The voice models and llama.cpp are described in [Voice generation](#voice-generation).
 
+Nothing is downloaded behind the back of the user: every model and tool is downloaded in the settings when the user
+asks. The settings mark what is not downloaded yet (a warning colour and sign), and a page that misses something says so
+before the user tries, with a button that opens the settings at that place and lights it up for a moment
+(`SettingsSection`, `MainViewModel.ShowSettings`). The failures of a recognition and of a generation, and a question to
+the history without a model of the summaries, lead there the same way.
+
 ## History
 
 Every recognized text goes into the SQLite database of the data folder, `Data/voicer.db` (`SqliteTranscriptHistory`
@@ -102,6 +144,11 @@ record opens in its window, read from the database, and can be deleted after a c
 `secure_delete` overwrites the deleted rows and `auto_vacuum = INCREMENTAL` gives the freed pages back to the file
 system, so the text is no longer in the file. The storage words its failures as `IOException` with a localized
 text; the pages show them.
+
+A fragment keeps its voice (`segments.speaker`, empty without voices) and a record the names of its voices
+(`speakers`, schema version 8). The window of a record lists the voices with a field each: a new name, cleaned to one
+line of at most 60 characters (`SpeakerNames`), is kept on Enter or when the field is left, and the text, the export,
+the summary and the beginning of the text in the list show it at once.
 
 After a recognition `RecordKeeper` compresses the first sound track of the file with FFmpeg into Opus (mono, 48 kHz,
 32 kbit/s, about 14 MB an hour, `Data/Temp/Audio`) and keeps it with the text in one transaction: the `audio` table
@@ -118,17 +165,27 @@ jump or a new speed starts a new run of the decoder; the position is the start o
 played times the speed. The buttons jump ten seconds back and forward; the slider is applied on the next refresh of
 the window (five times a second), so dragging it does not start FFmpeg for every pixel.
 
-As the sound plays, the phrase being said is marked in the text and kept in view (`TranscriptLayout`, the window
-follows the player five times a second and scrolls only when the phrase leaves the view). The text of a recognition
-can be corrected from the menu of the text: a word or a selection, written anew or deleted, the sound paused meanwhile.
-The recognized fragments in `segments` never change: a correction is a row of `corrections` (schema version 6: the
-phrase, the place and the length in its trimmed text, the recognized piece, the replacement, the time) that lies over
-them (`TranscriptCorrections`, Core). A correction over another one joins it, so the recognized piece stays the text of
-Whisper; putting it back takes the correction away, and a row that no longer fits the text is left out. A corrected
-place is underlined and tells what was recognized there; the menu takes it back. Saving the corrections writes the
-passages of the record and the beginning of its text in the list anew in the same transaction; the vectors of the new
-passages are computed by the next search. The export, a new summary and the questions take the corrected text; a
-generated speech is what was said and is not corrected.
+As the sound plays, the phrase being said is marked in the text like a prompter: dark text on a warm marker, unlike the
+blue of a selection, with the text already said a little dimmed, its weight kept so the lines never wrap anew (`TextMarks`); it is kept in view
+(`TranscriptLayout`, the window follows the player five times a second and scrolls only when the phrase leaves the
+view). **Sync** in the player marks the phrase of its moment, even before the sound played, and places it in the middle
+of the text (`PrompterScroll.Center`); from there the text follows the sound again. The menu of the text starts with
+**Sync** too: it moves the sound to the clicked word, or to the beginning of a selection, and brings the text there; a
+record keeps the times of its phrases, not of its words, so the moment of a word is its share of the phrase
+(`TranscriptLayout.MomentAt`).
+In the window of a record Space plays or pauses the sound and the arrows jump ten seconds back and forward
+(`PlayerKeys`); while a text is typed or corrected, or a list is open, the keys do what they always do there.
+The voices of a record are a card of
+pills under the player, at most two rows that scroll, so the text keeps its place however many voices there are. The
+text of a recognition can be corrected from the menu of the text: a word or a selection, written anew or deleted, the
+sound paused meanwhile. The recognized fragments in `segments` never change: a correction is a row of `corrections`
+(schema version 6: the phrase, the place and the length in its trimmed text, the recognized piece, the replacement, the
+time) that lies over them (`TranscriptCorrections`, Core). A correction over another one joins it, so the recognized
+piece stays the text of Whisper; putting it back takes the correction away, and a row that no longer fits the text is
+left out. A corrected place is underlined and tells what was recognized there; the menu takes it back. Saving the
+corrections writes the passages of the record and the beginning of its text in the list anew in the same transaction;
+the vectors of the new passages are computed by the next search. The export, a new summary and the questions take the
+corrected text; a generated speech is what was said and is not corrected.
 
 ## Summaries
 
@@ -268,8 +325,42 @@ A failure of the window that nothing expected does not end the application: `App
 it to `Data/errors.log` (`ErrorLog`: the moment, the type, the message and the stack; the file starts again past
 1 MB) and shows a notice with the path of the log, one at a time.
 
+## Resources
+
+While a recognition or a generation runs, its progress card shows quietly, to the right of the stage, what it takes from
+the computer: the share of all cores of the processor, the memory (working set) and the memory of the video card; once
+it ended, the notice of the result keeps the most memory it held and the processor on average. The launchers register
+the processes of the work (`ProcessTracker`: the worker of a recognition, every llama-tts of a generation), and the
+window reads them every second away from the interface thread (`ResourceMeter`). The memory of the video card comes from
+the system (`Voicer.Diagnostics`): the "GPU Process Memory" counters of Windows (the dedicated memory, or the shared one
+of a card built into the processor) and the DRM statistics in `/proc/<pid>/fdinfo` on Linux (AMD, Intel; the proprietary
+driver of NVIDIA gives none); macOS shares one memory. Less than 16 MB is not shown: that is the buffers of the driver,
+not a model. The figures are approximate. The models of the summaries and of the search keep showing theirs in the tab
+strip.
+
+## Updates
+
+Voicer asks its project page whether a newer version is out: when the window opens, then once a day while it runs, an
+hour after a failed check, or at once with **Check for updates** in the settings (`UpdateViewModel`; the main window
+asks it on every tick of its timer whether it is time). `ReleaseFeed` (Downloads) reads `updates.json` of the page over
+HTTPS, refusing another address and a file over 64 KB; `ReleaseVersions` (Core) compares the version of the release of
+this system with the version of the program, three numbers at most. A newer version is a link in the tab strip,
+**Update available 1.2.3**, its text flowing in the colours of the logo, and the settings say it in red with a
+**Download** button in the same colours; the latest version is said in green. Nothing is downloaded or installed by the
+application: the link opens the page with `?download=<system>.<field>` (`ProjectSite.DownloadPage`), and the page
+downloads that file of the latest release at once. The package is the one the program was installed from
+(`ReleasePackage`): the installer of Windows when its uninstaller lies next to the program, otherwise the portable
+`.zip`; the `.deb` for a program in `/opt/voicer`, otherwise the archive; the build of a Mac for its processor.
+
+The automatic check can be turned off in the settings (**Check automatically**, kept as `updates.auto` in
+`Data/settings.json`); the check from the settings works either way.
+
 ## Interface
 
 One dark theme: the palette of RCynQ with more light: the accent glows around the primary buttons, the selected tab,
 progress bars and a file dragged over the drop area. The language is chosen on the first start from the language of
 the system and remembered; switching it re-words every screen at once (`LocalizationSource`, `LocalizedViewModel`).
+The menus of the text fields and of the selectable texts are those of Voicer, worded in the chosen language: the menus
+of the theme are written in English only.
+A click outside a text field takes the focus away from it (`FocusRelease`), so the caret does not stay there and the
+field keeps what was typed, as when it is left.

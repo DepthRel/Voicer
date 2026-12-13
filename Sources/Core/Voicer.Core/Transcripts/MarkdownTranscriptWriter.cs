@@ -20,6 +20,11 @@ public sealed class MarkdownTranscriptWriter
     private const string INLINE_SPECIALS = "\\`*_[]<>|";
 
     /// <summary>
+    /// The end of a line inside a paragraph that Markdown keeps: two spaces, then the new line.
+    /// </summary>
+    private const string HARD_BREAK = "  \n";
+
+    /// <summary>
     /// The localizer of the labels of the document.
     /// </summary>
     private readonly ILocalizer _localizer;
@@ -66,13 +71,16 @@ public sealed class MarkdownTranscriptWriter
             markdown.Append("\n## ").Append(_localizer.Get("Export.Text")).Append('\n');
         }
 
-        foreach (var segment in transcript.Segments)
+        foreach (var paragraph in TranscriptLayout.Compose(transcript).Paragraphs)
         {
-            var text = segment.Text.Trim();
-            if (text.Length > 0)
+            markdown.Append('\n');
+            if (paragraph.Speaker is { } speaker)
             {
-                markdown.Append('\n').Append(Escape(text)).Append('\n');
+                markdown.Append("**").Append(Escape(speaker)).Append(":** ");
             }
+
+            // The phrases of one turn keep their lines: a hard break each, so the turn stays one paragraph.
+            markdown.AppendJoin(HARD_BREAK, paragraph.Text.Split(Environment.NewLine).Select(Escape)).Append('\n');
         }
 
         return markdown.ToString();

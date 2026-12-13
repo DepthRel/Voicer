@@ -27,11 +27,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Core\Voicer.Core\Voicer.Core.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Voicer.Audio\Voicer.Audio.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Voicer.Diagnostics\Voicer.Diagnostics.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Voicer.Downloads\Voicer.Downloads.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Voicer.LanguageModels\Voicer.LanguageModels.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Voicer.Media\Voicer.Media.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Voicer.Storage\Voicer.Storage.csproj" />
     <ProjectReference Include="..\..\Speech\Voicer.Speech.Llama\Voicer.Speech.Llama.csproj" />
+    <ProjectReference Include="..\..\Speech\Voicer.Speech.Speakers\Voicer.Speech.Speakers.csproj" />
     <ProjectReference Include="..\..\Speech\Voicer.Speech.Whisper\Voicer.Speech.Whisper.csproj" />
   </ItemGroup>
 

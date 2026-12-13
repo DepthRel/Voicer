@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -6,6 +7,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Voicer.Audio;
 using Voicer.Audio.OpenAl;
+using Voicer.Core.Diagnostics;
 using Voicer.Core.Embeddings;
 using Voicer.Core.Models;
 using Voicer.Core.Paths;
@@ -13,8 +15,11 @@ using Voicer.Core.Playback;
 using Voicer.Core.Search;
 using Voicer.Core.Summaries;
 using Voicer.Core.Synthesis;
+using Voicer.Core.Updates;
+using Voicer.Diagnostics;
 using Voicer.Downloads;
 using Voicer.Downloads.Models;
+using Voicer.Downloads.Updates;
 using Voicer.LanguageModels;
 using Voicer.Localization;
 using Voicer.Media;
@@ -25,7 +30,7 @@ using Voicer.Speech.Llama.Engine;
 using Voicer.Speech.Llama.Servers;
 using Voicer.Speech.Llama.Tools;
 using Voicer.Storage;
-using Voicer.UI.Enums;
+using Voicer.UI.Controls;
 using Voicer.UI.Localization;
 using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Diagnostics;
@@ -56,6 +61,11 @@ public sealed class App : Application
     /// The client of the downloads; it lives as long as the application.
     /// </summary>
     private HttpClient? _http;
+
+    /// <summary>
+    /// Reads the memory of the video cards the recognition and the generation hold; released with the application.
+    /// </summary>
+    private IVideoMemoryReader? _videoMemory;
 
     /// <summary>
     /// The llama-server of the model of the search by meaning; it is ended with the application.
@@ -101,7 +111,11 @@ public sealed class App : Application
     public LocalizationSource Localization { get; }
 
     /// <inheritdoc />
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        FocusRelease.Install();
+    }
 
     /// <inheritdoc />
     public override void OnFrameworkInitializationCompleted()
@@ -132,6 +146,7 @@ public sealed class App : Application
                 _embeddingServer?.Dispose();
                 _chatServer?.Dispose();
                 _http?.Dispose();
+                (_videoMemory as IDisposable)?.Dispose();
                 _dataLock?.Dispose();
             };
         }
@@ -202,7 +217,10 @@ public sealed class App : Application
         var downloader = new FileDownloader(_http);
         var store = new ModelStore(paths.ModelsDirectory);
         var ffmpeg = new FfmpegLocator(paths.ToolsDirectory);
-        var worker = new ProcessWorkerClient(WorkerLaunch.ForCurrentProcess());
+        _videoMemory = VideoMemoryReaders.ForCurrentSystem();
+        var recognitionProcesses = new ProcessTracker();
+        var generationProcesses = new ProcessTracker();
+        var worker = new ProcessWorkerClient(WorkerLaunch.ForCurrentProcess(), recognitionProcesses);
         var clearLeftovers = _dataLock?.IsHeld ?? true;
         var runner = new TranscriptionRunner(new FfmpegAudioExtractor(ffmpeg), worker, paths.TempDirectory);
         var history = new SqliteTranscriptHistory(paths.DatabaseFile);
@@ -224,7 +242,7 @@ public sealed class App : Application
         var voiceStore = new VoiceModelStore(paths.ModelsDirectory);
         var llamaCpp = new LlamaCppLocator(paths.ToolsDirectory);
         var generationRunner = new GenerationRunner(
-            new LlamaTtsSynthesizer(llamaCpp, voiceStore),
+            new LlamaTtsSynthesizer(llamaCpp, voiceStore, tracker: generationProcesses),
             new FfmpegVoiceSampleExtractor(ffmpeg),
             Path.Combine(paths.TempDirectory, "Generation"));
         if (clearLeftovers)
@@ -254,7 +272,17 @@ public sealed class App : Application
             summaries,
             TimeProvider.System);
 
-        var main = new MainViewModel();
+        var detector = new SpeechDetectorSource(store, new ModelInstaller(downloader, store));
+        var speakerModels = new SpeakerModelSource(store, new ModelInstaller(downloader, store));
+        var update = new UpdateViewModel(
+            Localizer,
+            new ReleaseFeed(_http, TimeProvider.System),
+            dialogs,
+            TimeProvider.System,
+            typeof(App).Assembly.GetName().Version ?? new Version(0, 0, 0),
+            ReleasePackage.For(ReleasePackage.CurrentSystem, RuntimeInformation.ProcessArchitecture, AppContext.BaseDirectory, File.Exists),
+            preferences);
+        var main = new MainViewModel(update);
         var transcription = new TranscriptionViewModel(
             Localizer,
             store,
@@ -266,8 +294,11 @@ public sealed class App : Application
             summaries,
             ffmpeg,
             new SourceFileInspector(),
-            new SpeechDetectorSource(store, new ModelInstaller(downloader, store)),
-            () => main.SelectTab(TabKey.Settings));
+            detector,
+            speakerModels,
+            new SpeakerPreferencesStore(preferences),
+            new ResourceMeterViewModel(Localizer, new ResourceMeter(recognitionProcesses, _videoMemory, TimeProvider.System)),
+            main.ShowSettings);
         var generation = new GenerationViewModel(
             Localizer,
             voiceStore,
@@ -279,7 +310,8 @@ public sealed class App : Application
             llamaCpp,
             new GenerationPreferencesStore(preferences),
             createPlayer,
-            () => main.SelectTab(TabKey.Settings));
+            new ResourceMeterViewModel(Localizer, new ResourceMeter(generationProcesses, _videoMemory, TimeProvider.System)),
+            main.ShowSettings);
         var serverSettings = new LanguageServerSettingsViewModel(Localizer, summaryPreferences, languageModels, searchSource);
         var settings = new SettingsViewModel(
             Localizer,
@@ -299,6 +331,8 @@ public sealed class App : Application
                 [.. VoiceModelCatalog.All
                     .Select(model => new VoiceModelItemViewModel(Localizer, model, voiceStore, new VoiceModelInstaller(downloader, voiceStore), dialogs))],
                 dialogs),
+            new HelperModelItemViewModel(Localizer, detector, "HelperModel.DetectorFailed"),
+            new HelperModelItemViewModel(Localizer, speakerModels, "HelperModel.SpeakersFailed"),
             serverSettings,
             new SummaryModelSettingsViewModel(
                 Localizer,
@@ -332,9 +366,10 @@ public sealed class App : Application
                 serverSettings),
             new FfmpegItemViewModel(Localizer, ffmpeg, new FfmpegInstaller(downloader, ffmpeg)),
             new LlamaCppItemViewModel(Localizer, llamaCpp, new LlamaCppInstaller(downloader, llamaCpp, LlamaCppPackage.ForCurrentSystem())),
+            update,
             paths.DataDirectory,
             dialogs);
-        main.Attach(transcription, generation, new HistoryViewModel(Localizer, history, viewer, dialogs, search), settings);
+        main.Attach(transcription, generation, new HistoryViewModel(Localizer, history, viewer, dialogs, search, main.ShowSettings), settings);
 
         return main;
     }

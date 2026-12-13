@@ -7,6 +7,7 @@ using Voicer.Core.Models;
 using Voicer.Core.Protocol;
 using Voicer.Core.Transcripts;
 using Voicer.Media;
+using Voicer.Speech.Speakers;
 using Voicer.UI.Enums;
 using Voicer.UI.Services.Transcription;
 using Voicer.UI.Services.Worker;
@@ -76,7 +77,7 @@ public sealed class TranscriptionRunnerTests : IDisposable
             }), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>())
             .Returns(TimeSpan.FromSeconds(5));
         var segment = new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(2), "Hi");
-        _worker.TranscribeAsync("model.bin", Arg.Any<string>(), 1, "vad.bin", Arg.Any<IProgress<WorkerEvent>?>(), Arg.Any<CancellationToken>())
+        _worker.TranscribeAsync("model.bin", Arg.Any<string>(), 1, "vad.bin", null, Arg.Any<IProgress<WorkerEvent>?>(), Arg.Any<CancellationToken>())
             .Returns(new WorkerTranscription([segment], "en"));
         var stages = new List<TranscriptionStage>();
 
@@ -86,9 +87,34 @@ public sealed class TranscriptionRunnerTests : IDisposable
         transcript.Language.Should().Be("en");
         transcript.ModelName.Should().Be("Whisper Large v3 F16");
         transcript.DeviceName.Should().Be("RTX");
-        await _worker.Received(1).TranscribeAsync("model.bin", wav!, 1, "vad.bin", Arg.Any<IProgress<WorkerEvent>?>(), Arg.Any<CancellationToken>());
+        await _worker.Received(1).TranscribeAsync("model.bin", wav!, 1, "vad.bin", null, Arg.Any<IProgress<WorkerEvent>?>(), Arg.Any<CancellationToken>());
         stages.Should().StartWith([TranscriptionStage.ExtractingAudio]).And.Contain(TranscriptionStage.LoadingModel);
         File.Exists(wav).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// A recognition that tells the speakers apart passes their models to the worker and reports the search for the
+    /// voices as a stage of its own.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Run_WithSpeakers_PassesThemAndReportsTheSearch()
+    {
+        var speakers = new SpeakerSearch("seg.onnx", "emb.onnx", SpeakerSearch.AUTO_COUNT);
+        _extractor.ExtractAsync(default!, default!, default, default).ReturnsForAnyArgs(TimeSpan.FromSeconds(1));
+        _worker.TranscribeAsync(default!, default!, default, default, default, default, default)
+            .ReturnsForAnyArgs(call =>
+            {
+                call.Arg<IProgress<WorkerEvent>?>()?.Report(new WorkerEvent(WorkerEventKind.FindingSpeakers) { Percent = 40 });
+
+                return new WorkerTranscription([], "en");
+            });
+        var progress = new List<TranscriptionProgress>();
+
+        await Runner().RunAsync(_request with { Speakers = speakers }, new Services.SyncProgress<TranscriptionProgress>(progress.Add), CancellationToken.None);
+
+        await _worker.Received(1).TranscribeAsync("model.bin", Arg.Any<string>(), 1, "vad.bin", speakers, Arg.Any<IProgress<WorkerEvent>?>(), Arg.Any<CancellationToken>());
+        progress.Should().Contain(new TranscriptionProgress(TranscriptionStage.FindingSpeakers, 40));
     }
 
     /// <summary>
@@ -105,7 +131,7 @@ public sealed class TranscriptionRunnerTests : IDisposable
                 Directory.CreateDirectory(_temp);
                 File.WriteAllBytes(p, [1]);
             }), Arg.Any<IProgress<double>?>(), Arg.Any<CancellationToken>()).Returns(TimeSpan.FromSeconds(1));
-        _worker.TranscribeAsync(default!, default!, default, default, default, default)
+        _worker.TranscribeAsync(default!, default!, default, default, default, default, default)
             .ReturnsForAnyArgs(Task.FromException<WorkerTranscription>(new WorkerException("crash", null, 1)));
 
         var run = () => Runner().RunAsync(_request, null, CancellationToken.None);

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Voicer.Core.Search;
 using Voicer.Localization;
+using Voicer.UI.Enums;
 using Voicer.UI.Services.History;
 using Voicer.UI.Services.Search;
 
@@ -29,6 +30,11 @@ public sealed partial class HistorySearchViewModel : ObservableObject
     /// Opens the record of a passage.
     /// </summary>
     private readonly IRecordViewer _viewer;
+
+    /// <summary>
+    /// Opens the settings at a place and lights it up, or <see langword="null"/>.
+    /// </summary>
+    private readonly Action<SettingsSection>? _openSettings;
 
     /// <summary>
     /// Stops the work in progress, or <see langword="null"/>.
@@ -70,6 +76,12 @@ public sealed partial class HistorySearchViewModel : ObservableObject
     private string? _error;
 
     /// <summary>
+    /// Whether the failure shown is that no model of the summaries is chosen, which the settings fix.
+    /// </summary>
+    [ObservableProperty]
+    private bool _needsSummaryModel;
+
+    /// <summary>
     /// The answer of the model, or <see langword="null"/> for a plain search.
     /// </summary>
     [ObservableProperty]
@@ -82,8 +94,10 @@ public sealed partial class HistorySearchViewModel : ObservableObject
     /// <param name="localizer">The localizer of the texts.</param>
     /// <param name="search">Searches and answers.</param>
     /// <param name="viewer">Opens the record of a passage.</param>
-    public HistorySearchViewModel(ILocalizer localizer, IRecordSearchService search, IRecordViewer viewer)
+    /// <param name="openSettings">Opens the settings at a place and lights it up, or <see langword="null"/>.</param>
+    public HistorySearchViewModel(ILocalizer localizer, IRecordSearchService search, IRecordViewer viewer, Action<SettingsSection>? openSettings = null)
     {
+        _openSettings = openSettings;
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _viewer = viewer ?? throw new ArgumentNullException(nameof(viewer));
@@ -152,6 +166,24 @@ public sealed partial class HistorySearchViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Opens the settings where the model of the summaries and the answers is chosen, and lights it up.
+    /// </summary>
+    [RelayCommand]
+    private void OpenSummarySettings()
+    {
+        _openSettings?.Invoke(SettingsSection.Summaries);
+    }
+
+    /// <summary>
+    /// Forgets that the settings fix the failure once another failure, or none, is shown.
+    /// </summary>
+    /// <param name="value">The new failure.</param>
+    partial void OnErrorChanged(string? value)
+    {
+        NeedsSummaryModel = false;
+    }
+
+    /// <summary>
     /// Asks the model the query as a question and shows its answer with the passages it is based on.
     /// </summary>
     /// <returns>A task that completes when the answer is shown, or it failed or was stopped.</returns>
@@ -162,6 +194,7 @@ public sealed partial class HistorySearchViewModel : ObservableObject
         {
             IsActive = true;
             Error = _localizer.Get("Summary.NotConfigured");
+            NeedsSummaryModel = _openSettings is not null;
 
             return;
         }

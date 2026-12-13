@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:Voicer.UI.Localization"
+             xmlns:items="using:Voicer.UI.ViewModels.Items"
+             xmlns:controls="using:Voicer.UI.Controls"
+             x:Class="Voicer.UI.Views.Controls.HelperModelView"
+             x:Name="Root"
+             x:DataType="items:HelperModelItemViewModel">
+  <!-- A model the recognition uses besides Whisper: whether it is here, marked when it is not, and its download. -->
+  <StackPanel Spacing="10">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Border Classes="badge">
+        <controls:IconView IconKey="{Binding #Root.IconKey}" />
+      </Border>
+      <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+        <TextBlock Classes="section" Text="{Binding #Root.Title}" />
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding #Root.Hint}" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <controls:IconView Classes="small" IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" IsVisible="{Binding IsInstalled}" />
+          <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" IsVisible="{Binding IsMissing}" />
+          <TextBlock Classes="muted" Classes.success="{Binding IsInstalled}" Classes.warning="{Binding IsMissing}" Text="{Binding StatusText}" VerticalAlignment="Center" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Classes="accent" Command="{Binding InstallCommand}" IsVisible="{Binding IsMissing}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <controls:IconView Classes="small" IconKey="Icon.Download" Foreground="White" />
+            <TextBlock Text="{loc:Loc Key=HelperModel.Download, Arg={Binding SizeText}}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button Classes="outline" Command="{Binding CancelCommand}" IsVisible="{Binding IsInstalling}"
+                Content="{loc:Loc Common.Cancel}" />
+      </StackPanel>
+    </Grid>
+    <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" IsVisible="{Binding IsInstalling}" />
+    <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding HasError}" />
+  </StackPanel>
+</UserControl>

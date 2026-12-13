@@ -115,6 +115,18 @@ public sealed class AvaloniaDialogService : IDialogService
         return folder is not null && await owner.Launcher.LaunchFileAsync(folder);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> OpenLinkAsync(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new ArgumentException($"Only https:// addresses are opened, not '{address}'.", nameof(address));
+        }
+
+        return _owner() is { } owner && await owner.Launcher.LaunchUriAsync(address);
+    }
+
     /// <summary>
     /// Finds the window on top: a picker opened from a dialog belongs to that dialog, not to the window under it.
     /// </summary>

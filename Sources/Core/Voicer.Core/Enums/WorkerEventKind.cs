@@ -34,4 +34,9 @@ public enum WorkerEventKind
     /// The work failed; the event carries the code of the failure.
     /// </summary>
     Error,
+
+    /// <summary>
+    /// How much of the audio is searched for its speakers, in percent; comes before the model is loaded.
+    /// </summary>
+    FindingSpeakers,
 }

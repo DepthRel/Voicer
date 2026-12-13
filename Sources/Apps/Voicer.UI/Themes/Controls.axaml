@@ -1,12 +1,44 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:controls="using:Voicer.UI.Controls">
+        xmlns:controls="using:Voicer.UI.Controls"
+        xmlns:loc="using:Voicer.UI.Localization">
 
   <!-- Base -->
   <Style Selector="Window">
     <Setter Property="Background" Value="{StaticResource WindowBackgroundBrush}" />
     <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
     <Setter Property="FontSize" Value="13" />
+  </Style>
+
+  <!--
+    The menus of the text fields and of the selectable texts, in the language of the application: the menus of the theme
+    are written in English only.
+  -->
+  <Style Selector="TextBox">
+    <Setter Property="ContextFlyout">
+      <MenuFlyout>
+        <MenuItem Header="{loc:Loc Text.Undo}" Command="{Binding $parent[TextBox].Undo}"
+                  IsEnabled="{Binding $parent[TextBox].CanUndo}" InputGesture="Ctrl+Z" />
+        <Separator />
+        <MenuItem Header="{loc:Loc Text.Cut}" Command="{Binding $parent[TextBox].Cut}"
+                  IsEnabled="{Binding $parent[TextBox].CanCut}" InputGesture="{x:Static TextBox.CutGesture}" />
+        <MenuItem Header="{loc:Loc Text.Copy}" Command="{Binding $parent[TextBox].Copy}"
+                  IsEnabled="{Binding $parent[TextBox].CanCopy}" InputGesture="{x:Static TextBox.CopyGesture}" />
+        <MenuItem Header="{loc:Loc Text.Paste}" Command="{Binding $parent[TextBox].Paste}"
+                  IsEnabled="{Binding $parent[TextBox].CanPaste}" InputGesture="{x:Static TextBox.PasteGesture}" />
+        <Separator />
+        <MenuItem Header="{loc:Loc Text.SelectAll}" Command="{Binding $parent[TextBox].SelectAll}" InputGesture="Ctrl+A" />
+      </MenuFlyout>
+    </Setter>
+  </Style>
+  <Style Selector="SelectableTextBlock">
+    <Setter Property="ContextFlyout">
+      <MenuFlyout>
+        <MenuItem Header="{loc:Loc Text.Copy}" Command="{Binding $parent[SelectableTextBlock].Copy}"
+                  IsEnabled="{Binding $parent[SelectableTextBlock].CanCopy}" InputGesture="{x:Static TextBox.CopyGesture}" />
+        <MenuItem Header="{loc:Loc Text.SelectAll}" Command="{Binding $parent[SelectableTextBlock].SelectAll}" InputGesture="Ctrl+A" />
+      </MenuFlyout>
+    </Setter>
   </Style>
 
   <Style Selector="controls|IconView">
@@ -60,6 +92,45 @@
   </Style>
   <Style Selector="TextBlock.danger">
     <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+  </Style>
+  <!-- Something not downloaded yet: the settings mark it until it is. -->
+  <Style Selector="TextBlock.warning">
+    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+  </Style>
+
+  <!-- The figures of what a running work takes from the computer: small and quiet, beside its progress. -->
+  <Style Selector="TextBlock.metric">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!--
+    A place of the settings. When a page leads the user to it because something there is missing, it is framed by the
+    accent and breathes a few times, so the eye finds it.
+  -->
+  <Style Selector="Border.spot">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="Margin" Value="-10,-8" />
+  </Style>
+  <Style Selector="Border.spot.highlight">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="Background" Value="{StaticResource AccentFaintBrush}" />
+    <Setter Property="BoxShadow" Value="{StaticResource GlowSoft}" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.8" IterationCount="4" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%">
+          <Setter Property="Background" Value="#0F4A8FF7" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Background" Value="#3A4A8FF7" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
   </Style>
 
   <!-- Cards -->
@@ -338,6 +409,35 @@
   <Style Selector="RepeatButton.spin:pressed">
     <Setter Property="Background" Value="{StaticResource PressedBackgroundBrush}" />
   </Style>
+  <!--
+    A voice of a record: a pill with a dot of the accent and its name, typed in place. The pill lights up while its name is
+    typed; the box inside has no frame of its own.
+  -->
+  <Style Selector="Border.voice-chip">
+    <Setter Property="Background" Value="{StaticResource InputBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Padding" Value="10,0,4,0" />
+    <Setter Property="Margin" Value="0,0,6,6" />
+    <Setter Property="Height" Value="30" />
+  </Style>
+  <Style Selector="Border.voice-chip:pointerover">
+    <Setter Property="BorderBrush" Value="{StaticResource BorderHoverBrush}" />
+  </Style>
+  <Style Selector="Border.voice-chip:focus-within">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="BoxShadow" Value="{StaticResource GlowSoft}" />
+  </Style>
+  <Style Selector="Border.voice-chip TextBox">
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="56" />
+    <Setter Property="MaxWidth" Value="220" />
+    <Setter Property="Padding" Value="6,0" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
   <!-- A text box inside another control's frame: no frame, no fill and no light of its own in any state. -->
   <Style Selector="TextBox.bare /template/ Border#PART_BorderElement, TextBox.bare:pointerover /template/ Border#PART_BorderElement, TextBox.bare:focus /template/ Border#PART_BorderElement, TextBox.bare:focus-within /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="Transparent" />
@@ -455,6 +555,84 @@
         </KeyFrame>
       </Animation>
     </Style.Animations>
+  </Style>
+
+  <!-- The main action of a card, as large as the other buttons of the card, in the colours of the main button of a page. -->
+  <Style Selector="Button.hero.compact">
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="16,8" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
+  </Style>
+
+  <!--
+    The offer of a newer version in the tab strip: a link, not a button, whose text flows in the colours of the logo (the
+    same two gradients as the main button of a page, the upper one fading in and out); it is underlined under the pointer.
+  -->
+  <Style Selector="Button.update-link">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.update-link:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.update-link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.update-link:pressed">
+    <Setter Property="Opacity" Value="0.8" />
+  </Style>
+  <Style Selector="TextBlock.update-text">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.update-link:pointerover TextBlock.update-text">
+    <Setter Property="TextDecorations" Value="Underline" />
+  </Style>
+  <Style Selector="TextBlock.update-text.shimmer">
+    <Setter Property="Opacity" Value="0" />
+    <Style.Animations>
+      <Animation Duration="0:0:2.4" IterationCount="Infinite" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!--
+    Play and pause: a round button of the accent. No glow and no frame in any state, so its edge stays smooth under the
+    pointer; the pointer only makes it lighter.
+  -->
+  <Style Selector="Button.play">
+    <Setter Property="Width" Value="42" />
+    <Setter Property="Height" Value="42" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.play /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.play:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AccentHoverBrush}" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.play:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AccentPressedBrush}" />
+    <Setter Property="Foreground" Value="White" />
   </Style>
 
   <!-- An action that cannot be undone: red, without the glow of the accent. -->

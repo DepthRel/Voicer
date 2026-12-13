@@ -76,6 +76,17 @@ public sealed class PrompterScrollTests
     }
 
     /// <summary>
+    /// A synchronized phrase is put in the middle of the view, as far as the beginning and the end of the text let it.
+    /// </summary>
+    [Fact]
+    public void Center_PutsThePlaceInTheMiddle()
+    {
+        PrompterScroll.Center(Line(400), VIEWPORT, EXTENT).Should().Be(260);
+        PrompterScroll.Center(Line(50), VIEWPORT, EXTENT).Should().Be(0);
+        PrompterScroll.Center(Line(1990), VIEWPORT, EXTENT).Should().Be(EXTENT - VIEWPORT);
+    }
+
+    /// <summary>
     /// Builds the area of a line of text.
     /// </summary>
     /// <param name="top">Where the line starts.</param>

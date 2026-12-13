@@ -1,6 +1,7 @@
 using Voicer.Core.Corrections;
 using Voicer.Core.History;
 using Voicer.Core.Search;
+using Voicer.Core.Speakers;
 using Voicer.Localization;
 
 namespace Voicer.UI.Services.History;
@@ -119,6 +120,30 @@ public sealed class RecordCorrector
         ArgumentNullException.ThrowIfNull(mark);
 
         return SaveAsync([.. Current.Marks.Select(m => m.Correction).Where(c => c != mark.Correction)], cancellationToken);
+    }
+
+    /// <summary>
+    /// Gives a voice of the record a new name and keeps it in the history; the text shows it at once.
+    /// </summary>
+    /// <param name="speaker">The number of the voice.</param>
+    /// <param name="name">The new name; it is cleaned (<see cref="SpeakerNames.Clean"/>).</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    /// <returns>A task that completes when the name is kept.</returns>
+    /// <exception cref="ArgumentException">Nothing is left of the name once it is cleaned.</exception>
+    /// <exception cref="IOException">The record or its voice is no longer in the history, or it could not be written.</exception>
+    public async Task RenameSpeakerAsync(int speaker, string name, CancellationToken cancellationToken)
+    {
+        var clean = SpeakerNames.Clean(name) ?? throw new ArgumentException("The name of a voice cannot be empty.", nameof(name));
+        if (speaker < 0 || speaker >= _text.Original.Speakers.Count ||
+            !await _history.RenameSpeakerAsync(_recordId, speaker, clean, cancellationToken))
+        {
+            throw LocalizedError.Create(m => new IOException(m), "History.Missing");
+        }
+
+        var names = _text.Original.Speakers.ToArray();
+        names[speaker] = clean;
+        _text = _text with { Original = _text.Original with { Speakers = names } };
+        Current = _text.Apply();
     }
 
     /// <summary>

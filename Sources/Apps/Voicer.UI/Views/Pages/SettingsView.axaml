@@ -7,6 +7,7 @@
              xmlns:summaries="using:Voicer.Core.Summaries"
              xmlns:controls="using:Voicer.UI.Controls"
              xmlns:views="using:Voicer.UI.Views.Controls"
+             xmlns:enums="using:Voicer.UI.Enums"
              x:Class="Voicer.UI.Views.Pages.SettingsView"
              x:DataType="vm:SettingsViewModel">
 
@@ -41,41 +42,72 @@
         <TextBlock Classes="group-title" Text="{loc:Loc Settings.ModelsGroup}" />
         <Border Classes="card">
           <StackPanel>
-            <Grid ColumnDefinitions="Auto,*,Auto" DataContext="{Binding SpeechModels}" x:DataType="dialogs:ModelCatalogViewModel">
-              <Border Classes="badge">
-                <controls:IconView IconKey="Icon.Model" />
-              </Border>
-              <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
-                <TextBlock Classes="section" Text="{Binding Title}" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Settings.ModelsHint}" />
-                <TextBlock Classes="muted" Classes.success="{Binding HasInstalled}" Text="{Binding Summary}" />
-              </StackPanel>
-              <Button Grid.Column="2" Classes="outline" VerticalAlignment="Center" Command="{Binding OpenCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <controls:IconView Classes="small" IconKey="Icon.Model" />
-                  <TextBlock Text="{loc:Loc Models.Choose}" VerticalAlignment="Center" />
+            <!-- What is not downloaded yet is marked; the place a page led the user to is lit up. -->
+            <Border x:Name="SpeechModelsSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.SpeechModels}}">
+              <Grid ColumnDefinitions="Auto,*,Auto" DataContext="{Binding SpeechModels}" x:DataType="dialogs:ModelCatalogViewModel">
+                <Border Classes="badge">
+                  <controls:IconView IconKey="Icon.Model" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+                  <TextBlock Classes="section" Text="{Binding Title}" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Settings.ModelsHint}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" IsVisible="{Binding !HasInstalled}" />
+                    <TextBlock Classes="muted" Classes.success="{Binding HasInstalled}" Classes.warning="{Binding !HasInstalled}" Text="{Binding Summary}" />
+                  </StackPanel>
                 </StackPanel>
-              </Button>
-            </Grid>
+                <Button Grid.Column="2" Classes="outline" VerticalAlignment="Center" Command="{Binding OpenCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <controls:IconView Classes="small" IconKey="Icon.Model" />
+                    <TextBlock Text="{loc:Loc Models.Choose}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Border>
 
             <Border Classes="divider" />
 
-            <Grid ColumnDefinitions="Auto,*,Auto" DataContext="{Binding VoiceModels}" x:DataType="dialogs:ModelCatalogViewModel">
-              <Border Classes="badge">
-                <controls:IconView IconKey="Icon.Speaker" />
-              </Border>
-              <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
-                <TextBlock Classes="section" Text="{Binding Title}" />
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Settings.VoiceModelsHint}" />
-                <TextBlock Classes="muted" Classes.success="{Binding HasInstalled}" Text="{Binding Summary}" />
-              </StackPanel>
-              <Button Grid.Column="2" Classes="outline" VerticalAlignment="Center" Command="{Binding OpenCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <controls:IconView Classes="small" IconKey="Icon.Speaker" />
-                  <TextBlock Text="{loc:Loc Models.Choose}" VerticalAlignment="Center" />
+            <!-- The detector of speech: it comes with the first Whisper model and can be downloaded here by itself. -->
+            <Border x:Name="SpeechDetectorSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.SpeechDetector}}">
+              <views:HelperModelView DataContext="{Binding SpeechDetector}" IconKey="Icon.Mic"
+                                     Title="{loc:Loc Settings.SpeechDetector}" Hint="{loc:Loc Settings.SpeechDetectorHint}" />
+            </Border>
+
+            <Border Classes="divider" />
+
+            <!-- The models that tell the speakers apart: the recognition never downloads them by itself. -->
+            <Border x:Name="SpeakerModelsSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.SpeakerModels}}">
+              <views:HelperModelView DataContext="{Binding SpeakerModels}" IconKey="Icon.Voices"
+                                     Title="{loc:Loc Settings.SpeakerModels}" Hint="{loc:Loc Settings.SpeakerModelsHint}" />
+            </Border>
+
+            <Border Classes="divider" />
+
+            <Border x:Name="VoiceModelsSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.VoiceModels}}">
+              <Grid ColumnDefinitions="Auto,*,Auto" DataContext="{Binding VoiceModels}" x:DataType="dialogs:ModelCatalogViewModel">
+                <Border Classes="badge">
+                  <controls:IconView IconKey="Icon.Speaker" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+                  <TextBlock Classes="section" Text="{Binding Title}" />
+                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Settings.VoiceModelsHint}" />
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" IsVisible="{Binding !HasInstalled}" />
+                    <TextBlock Classes="muted" Classes.success="{Binding HasInstalled}" Classes.warning="{Binding !HasInstalled}" Text="{Binding Summary}" />
+                  </StackPanel>
                 </StackPanel>
-              </Button>
-            </Grid>
+                <Button Grid.Column="2" Classes="outline" VerticalAlignment="Center" Command="{Binding OpenCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <controls:IconView Classes="small" IconKey="Icon.Speaker" />
+                    <TextBlock Text="{loc:Loc Models.Choose}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+            </Border>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -138,114 +170,120 @@
             <Border Classes="divider" />
 
             <!-- The summaries and the answers: one choice of what writes them, and what belongs to that choice. -->
-            <StackPanel DataContext="{Binding Summaries}" x:DataType="items:SummaryModelSettingsViewModel">
-              <ToggleButton x:Name="SummaryToggle" Classes="disclosure" AutomationProperties.Name="{loc:Loc Summary.Settings}">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Classes="badge">
-                    <controls:IconView IconKey="Icon.File" />
-                  </Border>
-                  <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
-                    <TextBlock Classes="section" Text="{loc:Loc Summary.Settings}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Summary.SettingsHint}" />
-                  </StackPanel>
-                  <controls:IconView Grid.Column="2" Classes="chevron" IconKey="Icon.ChevronDown" Margin="0,0,8,0" />
-                </Grid>
-              </ToggleButton>
+            <Border x:Name="SummariesSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.Summaries}}">
+              <StackPanel DataContext="{Binding Summaries}" x:DataType="items:SummaryModelSettingsViewModel">
+                <ToggleButton x:Name="SummaryToggle" Classes="disclosure" AutomationProperties.Name="{loc:Loc Summary.Settings}">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Classes="badge">
+                      <controls:IconView IconKey="Icon.File" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+                      <TextBlock Classes="section" Text="{loc:Loc Summary.Settings}" />
+                      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Summary.SettingsHint}" />
+                    </StackPanel>
+                    <controls:IconView Grid.Column="2" Classes="chevron" IconKey="Icon.ChevronDown" Margin="0,0,8,0" />
+                  </Grid>
+                </ToggleButton>
 
-              <controls:Reveal IsExpanded="{Binding #SummaryToggle.IsChecked}">
-                <StackPanel Spacing="12" Margin="0,18,0,0">
-                  <RadioButton GroupName="SummarySource" IsChecked="{Binding IsOff}" Content="{loc:Loc Summary.Source.Off}" />
+                <controls:Reveal IsExpanded="{Binding #SummaryToggle.IsChecked}">
+                  <StackPanel Spacing="12" Margin="0,18,0,0">
+                    <RadioButton GroupName="SummarySource" IsChecked="{Binding IsOff}" Content="{loc:Loc Summary.Source.Off}" />
 
-                  <StackPanel Spacing="8">
-                    <RadioButton GroupName="SummarySource" IsChecked="{Binding IsLocal}" Content="{loc:Loc Summary.Source.Local}" />
-                    <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsLocal}">
-                      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Summary.Source.LocalHint}" />
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" />
-                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Text="{loc:Loc Summary.Source.LocalWeaker}" />
+                    <StackPanel Spacing="8">
+                      <RadioButton GroupName="SummarySource" IsChecked="{Binding IsLocal}" Content="{loc:Loc Summary.Source.Local}" />
+                      <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsLocal}">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Summary.Source.LocalHint}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" />
+                          <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Text="{loc:Loc Summary.Source.LocalWeaker}" />
+                        </StackPanel>
+                        <views:LocalModelView />
                       </StackPanel>
-                      <views:LocalModelView />
+                    </StackPanel>
+
+                    <StackPanel Spacing="8">
+                      <RadioButton GroupName="SummarySource" IsChecked="{Binding IsServer}" Content="{loc:Loc Summary.Source.Server}" />
+                      <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsServer}">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Summary.Source.ServerHint}" />
+                        <Grid ColumnDefinitions="*,16,*" RowDefinitions="Auto,Auto,Auto" DataContext="{Binding ServerSettings}"
+                              x:DataType="items:LanguageServerSettingsViewModel">
+                          <TextBlock Classes="field-label" Text="{loc:Loc Summary.Model}" />
+                          <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}"
+                                    PlaceholderText="{loc:Loc Summary.NoModels}" AutomationProperties.Name="{loc:Loc Summary.Model}" />
+
+                          <TextBlock Grid.Column="2" Classes="field-label" Text="{loc:Loc Summary.Context}" />
+                          <NumericUpDown Grid.Row="1" Grid.Column="2" Minimum="{Binding MinContextTokens}" Maximum="{Binding MaxContextTokens}" Increment="1024"
+                                         FormatString="0" Value="{Binding ContextTokens}" AutomationProperties.Name="{loc:Loc Summary.Context}" />
+                          <TextBlock Grid.Row="2" Grid.Column="2" Classes="muted" Margin="0,6,0,0" TextWrapping="Wrap" Text="{loc:Loc Summary.ContextHint}" />
+                        </Grid>
+                      </StackPanel>
+                    </StackPanel>
+
+                    <!-- Why the chosen source does not work yet: until it does, no summaries are written. -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasWarning}">
+                      <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" />
+                      <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Text="{Binding Warning}" />
                     </StackPanel>
                   </StackPanel>
-
-                  <StackPanel Spacing="8">
-                    <RadioButton GroupName="SummarySource" IsChecked="{Binding IsServer}" Content="{loc:Loc Summary.Source.Server}" />
-                    <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsServer}">
-                      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Summary.Source.ServerHint}" />
-                      <Grid ColumnDefinitions="*,16,*" RowDefinitions="Auto,Auto,Auto" DataContext="{Binding ServerSettings}"
-                            x:DataType="items:LanguageServerSettingsViewModel">
-                        <TextBlock Classes="field-label" Text="{loc:Loc Summary.Model}" />
-                        <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                  ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel}"
-                                  PlaceholderText="{loc:Loc Summary.NoModels}" AutomationProperties.Name="{loc:Loc Summary.Model}" />
-
-                        <TextBlock Grid.Column="2" Classes="field-label" Text="{loc:Loc Summary.Context}" />
-                        <NumericUpDown Grid.Row="1" Grid.Column="2" Minimum="{Binding MinContextTokens}" Maximum="{Binding MaxContextTokens}" Increment="1024"
-                                       FormatString="0" Value="{Binding ContextTokens}" AutomationProperties.Name="{loc:Loc Summary.Context}" />
-                        <TextBlock Grid.Row="2" Grid.Column="2" Classes="muted" Margin="0,6,0,0" TextWrapping="Wrap" Text="{loc:Loc Summary.ContextHint}" />
-                      </Grid>
-                    </StackPanel>
-                  </StackPanel>
-
-                  <!-- Why the chosen source does not work yet: until it does, no summaries are written. -->
-                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasWarning}">
-                    <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Text="{Binding Warning}" />
-                  </StackPanel>
-                </StackPanel>
-              </controls:Reveal>
-            </StackPanel>
+                </controls:Reveal>
+              </StackPanel>
+            </Border>
 
             <Border Classes="divider" />
 
             <!-- The search by meaning in the history: one choice of what makes its vectors, and what belongs to that choice. -->
-            <StackPanel DataContext="{Binding Search}" x:DataType="items:SearchSettingsViewModel">
-              <ToggleButton x:Name="SearchToggle" Classes="disclosure" AutomationProperties.Name="{loc:Loc Search.Settings}">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Classes="badge">
-                    <controls:IconView IconKey="Icon.Search" />
-                  </Border>
-                  <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
-                    <TextBlock Classes="section" Text="{loc:Loc Search.Settings}" />
-                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Search.SettingsHint}" />
-                  </StackPanel>
-                  <controls:IconView Grid.Column="2" Classes="chevron" IconKey="Icon.ChevronDown" Margin="0,0,8,0" />
-                </Grid>
-              </ToggleButton>
+            <Border x:Name="SearchSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.Search}}">
+              <StackPanel DataContext="{Binding Search}" x:DataType="items:SearchSettingsViewModel">
+                <ToggleButton x:Name="SearchToggle" Classes="disclosure" AutomationProperties.Name="{loc:Loc Search.Settings}">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Classes="badge">
+                      <controls:IconView IconKey="Icon.Search" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+                      <TextBlock Classes="section" Text="{loc:Loc Search.Settings}" />
+                      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Search.SettingsHint}" />
+                    </StackPanel>
+                    <controls:IconView Grid.Column="2" Classes="chevron" IconKey="Icon.ChevronDown" Margin="0,0,8,0" />
+                  </Grid>
+                </ToggleButton>
 
-              <controls:Reveal IsExpanded="{Binding #SearchToggle.IsChecked}">
-                <StackPanel Spacing="12" Margin="0,18,0,0">
-                  <RadioButton GroupName="SearchSource" IsChecked="{Binding IsOff}" Content="{loc:Loc Search.Source.Off}" />
+                <controls:Reveal IsExpanded="{Binding #SearchToggle.IsChecked}">
+                  <StackPanel Spacing="12" Margin="0,18,0,0">
+                    <RadioButton GroupName="SearchSource" IsChecked="{Binding IsOff}" Content="{loc:Loc Search.Source.Off}" />
 
-                  <StackPanel Spacing="8">
-                    <RadioButton GroupName="SearchSource" IsChecked="{Binding IsLocal}" Content="{loc:Loc Search.Source.Local}" />
-                    <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsLocal}">
-                      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Search.Source.LocalHint}" />
-                      <views:LocalModelView />
+                    <StackPanel Spacing="8">
+                      <RadioButton GroupName="SearchSource" IsChecked="{Binding IsLocal}" Content="{loc:Loc Search.Source.Local}" />
+                      <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsLocal}">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Search.Source.LocalHint}" />
+                        <views:LocalModelView />
+                      </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Spacing="8">
+                      <RadioButton GroupName="SearchSource" IsChecked="{Binding IsServer}" Content="{loc:Loc Search.Source.Server}" />
+                      <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsServer}">
+                        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Search.Source.ServerHint}" />
+                        <Grid ColumnDefinitions="*,16,*">
+                          <ComboBox HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    DataContext="{Binding ServerSettings}" x:DataType="items:LanguageServerSettingsViewModel"
+                                    ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedEmbeddingModel}"
+                                    PlaceholderText="{loc:Loc Summary.NoEmbeddingModel}" AutomationProperties.Name="{loc:Loc Summary.EmbeddingModel}" />
+                        </Grid>
+                      </StackPanel>
+                    </StackPanel>
+
+                    <!-- Why the chosen source does not work yet: until it does, the history is searched by words. -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasWarning}">
+                      <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" />
+                      <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Text="{Binding Warning}" />
                     </StackPanel>
                   </StackPanel>
-
-                  <StackPanel Spacing="8">
-                    <RadioButton GroupName="SearchSource" IsChecked="{Binding IsServer}" Content="{loc:Loc Search.Source.Server}" />
-                    <StackPanel Spacing="10" Margin="28,0,0,0" IsVisible="{Binding IsServer}">
-                      <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Search.Source.ServerHint}" />
-                      <Grid ColumnDefinitions="*,16,*">
-                        <ComboBox HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                  DataContext="{Binding ServerSettings}" x:DataType="items:LanguageServerSettingsViewModel"
-                                  ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedEmbeddingModel}"
-                                  PlaceholderText="{loc:Loc Summary.NoEmbeddingModel}" AutomationProperties.Name="{loc:Loc Summary.EmbeddingModel}" />
-                      </Grid>
-                    </StackPanel>
-                  </StackPanel>
-
-                  <!-- Why the chosen source does not work yet: until it does, the history is searched by words. -->
-                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasWarning}">
-                    <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Top" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Text="{Binding Warning}" />
-                  </StackPanel>
-                </StackPanel>
-              </controls:Reveal>
-            </StackPanel>
+                </controls:Reveal>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -255,68 +293,76 @@
         <TextBlock Classes="group-title" Text="{loc:Loc Settings.ToolsGroup}" />
         <Border Classes="card">
           <StackPanel>
-            <StackPanel Spacing="10" DataContext="{Binding Ffmpeg}" x:DataType="items:FfmpegItemViewModel">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <Border Classes="badge">
-                  <controls:IconView IconKey="Icon.Tool" />
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
-                  <TextBlock Classes="section" Text="FFmpeg" />
-                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Ffmpeg.Description}" />
-                  <Grid ColumnDefinitions="Auto,*">
-                    <controls:IconView Classes="small" IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" Margin="0,0,6,0" VerticalAlignment="Top" IsVisible="{Binding IsFound}" />
-                    <TextBlock Grid.Column="1" Classes="muted" Classes.success="{Binding IsFound}" TextWrapping="Wrap" Text="{Binding StatusText}" VerticalAlignment="Center" />
-                  </Grid>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <Button Classes="icon" Command="{Binding RefreshCommand}"
-                          ToolTip.Tip="{loc:Loc Ffmpeg.Refresh}" AutomationProperties.Name="{loc:Loc Ffmpeg.Refresh}">
-                    <controls:IconView IconKey="Icon.Refresh" />
-                  </Button>
-                  <Button Classes="accent" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <controls:IconView Classes="small" IconKey="Icon.Download" Foreground="White" />
-                      <TextBlock Text="{loc:Loc Key=Ffmpeg.Install, Arg={Binding SizeText}}" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Button>
-                  <Button Classes="outline" Command="{Binding CancelCommand}" IsVisible="{Binding IsInstalling}"
-                          Content="{loc:Loc Common.Cancel}" />
-                </StackPanel>
-              </Grid>
-              <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" IsVisible="{Binding IsInstalling}" />
-              <SelectableTextBlock Classes="mono secondary" TextWrapping="Wrap" Text="{Binding Hint}" IsVisible="{Binding ShowHint}" />
-              <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding HasError}" />
-            </StackPanel>
+            <Border x:Name="FfmpegSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.Ffmpeg}}">
+              <StackPanel Spacing="10" DataContext="{Binding Ffmpeg}" x:DataType="items:FfmpegItemViewModel">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Border Classes="badge">
+                    <controls:IconView IconKey="Icon.Tool" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+                    <TextBlock Classes="section" Text="FFmpeg" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Ffmpeg.Description}" />
+                    <Grid ColumnDefinitions="Auto,*">
+                      <controls:IconView Classes="small" IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" Margin="0,0,6,0" VerticalAlignment="Top" IsVisible="{Binding IsFound}" />
+                      <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Top" IsVisible="{Binding !IsFound}" />
+                      <TextBlock Grid.Column="1" Classes="muted" Classes.success="{Binding IsFound}" Classes.warning="{Binding !IsFound}" TextWrapping="Wrap" Text="{Binding StatusText}" VerticalAlignment="Center" />
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="icon" Command="{Binding RefreshCommand}"
+                            ToolTip.Tip="{loc:Loc Ffmpeg.Refresh}" AutomationProperties.Name="{loc:Loc Ffmpeg.Refresh}">
+                      <controls:IconView IconKey="Icon.Refresh" />
+                    </Button>
+                    <Button Classes="accent" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:IconView Classes="small" IconKey="Icon.Download" Foreground="White" />
+                        <TextBlock Text="{loc:Loc Key=Ffmpeg.Install, Arg={Binding SizeText}}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="outline" Command="{Binding CancelCommand}" IsVisible="{Binding IsInstalling}"
+                            Content="{loc:Loc Common.Cancel}" />
+                  </StackPanel>
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" IsVisible="{Binding IsInstalling}" />
+                <SelectableTextBlock Classes="mono secondary" TextWrapping="Wrap" Text="{Binding Hint}" IsVisible="{Binding ShowHint}" />
+                <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding HasError}" />
+              </StackPanel>
+            </Border>
 
             <Border Classes="divider" />
 
-            <StackPanel Spacing="10" DataContext="{Binding LlamaCpp}" x:DataType="items:LlamaCppItemViewModel">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <Border Classes="badge">
-                  <controls:IconView IconKey="Icon.Tool" />
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
-                  <TextBlock Classes="section" Text="llama.cpp" />
-                  <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc LlamaCpp.Description}" />
-                  <Grid ColumnDefinitions="Auto,*">
-                    <controls:IconView Classes="small" IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" Margin="0,0,6,0" VerticalAlignment="Top" IsVisible="{Binding IsFound}" />
-                    <TextBlock Grid.Column="1" Classes="muted" Classes.success="{Binding IsFound}" TextWrapping="Wrap" Text="{Binding StatusText}" VerticalAlignment="Center" />
-                  </Grid>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <Button Classes="accent" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <controls:IconView Classes="small" IconKey="Icon.Download" Foreground="White" />
-                      <TextBlock Text="{loc:Loc Key=Ffmpeg.Install, Arg={Binding SizeText}}" VerticalAlignment="Center" />
-                    </StackPanel>
-                  </Button>
-                  <Button Classes="outline" Command="{Binding CancelCommand}" IsVisible="{Binding IsInstalling}"
-                          Content="{loc:Loc Common.Cancel}" />
-                </StackPanel>
-              </Grid>
-              <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" IsVisible="{Binding IsInstalling}" />
-              <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding HasError}" />
-            </StackPanel>
+            <Border x:Name="LlamaCppSpot" Classes="spot"
+                    Classes.highlight="{Binding Highlighted, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static enums:SettingsSection.LlamaCpp}}">
+              <StackPanel Spacing="10" DataContext="{Binding LlamaCpp}" x:DataType="items:LlamaCppItemViewModel">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Border Classes="badge">
+                    <controls:IconView IconKey="Icon.Tool" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+                    <TextBlock Classes="section" Text="llama.cpp" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc LlamaCpp.Description}" />
+                    <Grid ColumnDefinitions="Auto,*">
+                      <controls:IconView Classes="small" IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" Margin="0,0,6,0" VerticalAlignment="Top" IsVisible="{Binding IsFound}" />
+                      <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource WarningBrush}" Margin="0,0,6,0" VerticalAlignment="Top" IsVisible="{Binding !IsFound}" />
+                      <TextBlock Grid.Column="1" Classes="muted" Classes.success="{Binding IsFound}" Classes.warning="{Binding !IsFound}" TextWrapping="Wrap" Text="{Binding StatusText}" VerticalAlignment="Center" />
+                    </Grid>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="accent" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:IconView Classes="small" IconKey="Icon.Download" Foreground="White" />
+                        <TextBlock Text="{loc:Loc Key=Ffmpeg.Install, Arg={Binding SizeText}}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="outline" Command="{Binding CancelCommand}" IsVisible="{Binding IsInstalling}"
+                            Content="{loc:Loc Common.Cancel}" />
+                  </StackPanel>
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercent}" IsVisible="{Binding IsInstalling}" />
+                <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding HasError}" />
+              </StackPanel>
+            </Border>
           </StackPanel>
         </Border>
       </StackPanel>
@@ -334,6 +380,45 @@
           </StackPanel>
         </Button>
       </Grid>
+
+      <!-- The new versions of Voicer: whether the page is asked by itself, the check at once, what it found (green for the
+           latest, red for a newer one), and the download of a newer one, which opens the project page and downloads the
+           package of this system. -->
+      <Border Classes="card" DataContext="{Binding Update}" x:DataType="items:UpdateViewModel">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border Classes="badge">
+            <controls:IconView IconKey="Icon.Download" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="3" Margin="14,0" VerticalAlignment="Center">
+            <TextBlock Classes="section" Text="{loc:Loc Update.Title}" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Hint}" />
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasStatus}">
+              <Arc Classes="busy-ring" Width="12" Height="12" VerticalAlignment="Center" IsVisible="{Binding IsChecking}" />
+              <controls:IconView Classes="small" IconKey="Icon.Check" Foreground="{StaticResource SuccessBrush}" IsVisible="{Binding IsLatest}" />
+              <controls:IconView Classes="small" IconKey="Icon.Alert" Foreground="{StaticResource DangerBrush}" IsVisible="{Binding IsAvailable}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center"
+                         Classes.success="{Binding IsLatest}" Classes.danger="{Binding IsAvailable}" Classes.warning="{Binding IsFailed}"
+                         Text="{Binding StatusText}" />
+            </StackPanel>
+            <CheckBox Margin="0,4,0,0" IsChecked="{Binding ChecksAutomatically}" Content="{loc:Loc Update.Auto}" />
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="outline" Command="{Binding CheckCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <controls:IconView Classes="small" IconKey="Icon.Refresh" />
+                <TextBlock Text="{loc:Loc Update.Check}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="hero compact" Command="{Binding DownloadCommand}" IsVisible="{Binding IsAvailable}"
+                    ToolTip.Tip="{Binding LinkHint}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <controls:IconView Classes="small" IconKey="Icon.Download" Foreground="White" />
+                <TextBlock Text="{Binding DownloadText}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
 
     </StackPanel>
   </ScrollViewer>

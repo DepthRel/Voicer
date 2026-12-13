@@ -102,6 +102,53 @@ public sealed class RecordViewModelTests
     }
 
     /// <summary>
+    /// Synchronizing marks the phrase at the moment of the player even before the sound was played, and gives its place.
+    /// </summary>
+    [Fact]
+    public void Synchronize_MarksThePhraseOfTheMoment()
+    {
+        var view = Window();
+        _audio.Position.Returns(TimeSpan.FromSeconds(5.5));
+        view.Player!.Refresh();
+
+        var phrase = view.Synchronize();
+
+        phrase.Should().Be(new TextMark(15 + _newLine, 10));
+        view.Marked.Phrase.Should().Be(phrase);
+    }
+
+    /// <summary>
+    /// The menu of a word moves the sound to the word, by its share of the phrase, and asks the text to come there.
+    /// </summary>
+    [Fact]
+    public void SyncHere_MovesTheSoundToTheWord()
+    {
+        var view = Window();
+        var synced = false;
+        view.Player!.SyncRequested += (_, _) => synced = true;
+
+        // "чай" of "Потом чай." (5 to 7 seconds) starts at the 7th of its 10 characters; the click is in its middle.
+        view.PointAt(15 + _newLine + 7);
+        view.SyncHereCommand.Execute(null);
+
+        _audio.Received().Seek(TimeSpan.FromSeconds(6.2));
+        synced.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A menu opened away from the text has no moment to move the sound to.
+    /// </summary>
+    [Fact]
+    public void SyncHere_AwayFromTheText_IsOff()
+    {
+        var view = Window();
+
+        view.PointAt(-1);
+
+        view.SyncHereCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    /// <summary>
     /// The passage found by the search is marked until the sound starts; the found words stay marked.
     /// </summary>
     [Fact]
@@ -250,6 +297,82 @@ public sealed class RecordViewModelTests
 
         view.CanCorrect.Should().BeFalse();
         view.CanCorrectHere.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// The voices of a record are listed by name; a new name is kept in the history and shown in the text at once.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task RenameSpeaker_KeepsTheNameAndShowsIt()
+    {
+        _history.RenameSpeakerAsync(RECORD_ID, 1, "Boris", Arg.Any<CancellationToken>()).Returns(true);
+        var view = Window(new RecordText(Voiced(), []));
+
+        view.HasSpeakers.Should().BeTrue();
+        view.Speakers.Select(s => s.Name).Should().Equal("Голос 1", "Голос 2");
+        view.Speakers[1].Label.Should().Be(TestTexts.Russian.Format("Speaker.Default", 2));
+        view.Speakers[1].Name = "  Boris ";
+        await view.Speakers[1].CommitCommand.ExecuteAsync(null);
+
+        await _history.Received(1).RenameSpeakerAsync(RECORD_ID, 1, "Boris", Arg.Any<CancellationToken>());
+        view.Speakers[1].Name.Should().Be("Boris");
+        view.Text.Should().Be("[Голос 1]: Вы уверены?" + Environment.NewLine + "[Boris]: Абсолютно!");
+        view.HasStatus.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// An empty or unchanged name is not kept: the field gets the kept name back and the history is not touched.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task RenameSpeaker_EmptyOrUnchanged_PutsTheNameBack()
+    {
+        var view = Window(new RecordText(Voiced(), []));
+
+        view.Speakers[0].Name = " \n ";
+        await view.Speakers[0].CommitCommand.ExecuteAsync(null);
+        view.Speakers[0].Name = "Голос 1 ";
+        await view.Speakers[0].CommitCommand.ExecuteAsync(null);
+
+        view.Speakers[0].Name.Should().Be("Голос 1");
+        await _history.DidNotReceiveWithAnyArgs().RenameSpeakerAsync(default, default, default!, default);
+    }
+
+    /// <summary>
+    /// A name the history cannot keep is reported, and the field and the text keep the old name.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task RenameSpeaker_WhenTheHistoryFails_KeepsTheOldName()
+    {
+        _history.RenameSpeakerAsync(default, default, default!, default).ReturnsForAnyArgs(Task.FromException<bool>(new IOException("disk")));
+        var view = Window(new RecordText(Voiced(), []));
+
+        view.Speakers[0].Name = "Anna";
+        await view.Speakers[0].CommitCommand.ExecuteAsync(null);
+
+        view.Speakers[0].Name.Should().Be("Голос 1");
+        view.IsStatusError.Should().BeTrue();
+        view.Status.Should().Be(TestTexts.Russian.Format("Record.RenameFailed", "disk"));
+        view.Text.Should().StartWith("[Голос 1]: ");
+    }
+
+    /// <summary>
+    /// A record of two voices, a phrase each.
+    /// </summary>
+    /// <returns>The record.</returns>
+    private static Transcript Voiced()
+    {
+        return _transcript with
+        {
+            Segments =
+            [
+                new TranscriptSegment(TimeSpan.Zero, TimeSpan.FromSeconds(1), " Вы уверены?", 0),
+                new TranscriptSegment(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), " Абсолютно!", 1),
+            ],
+            Speakers = ["Голос 1", "Голос 2"],
+        };
     }
 
     /// <summary>

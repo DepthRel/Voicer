@@ -1,17 +1,20 @@
 using FluentAssertions;
 using NSubstitute;
 using Voicer.Core.Devices;
+using Voicer.Core.Diagnostics;
 using Voicer.Core.Enums;
 using Voicer.Core.Playback;
 using Voicer.Core.Synthesis;
 using Voicer.Core.Transcripts;
 using Voicer.Media.Ffmpeg;
 using Voicer.Speech.Llama.Tools;
+using Voicer.UI.Enums;
 using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.Generation;
 using Voicer.UI.Services.History;
 using Voicer.UI.Services.Worker;
+using Voicer.UI.ViewModels.Items;
 using Voicer.UI.ViewModels.Pages;
 
 namespace Voicer.UI.Tests;
@@ -25,6 +28,11 @@ public sealed class GenerationViewModelTests
     /// The store of the voice models.
     /// </summary>
     private readonly IVoiceModelStore _store = Substitute.For<IVoiceModelStore>();
+
+    /// <summary>
+    /// The places of the settings the page opened, in order.
+    /// </summary>
+    private readonly List<SettingsSection> _opened = [];
 
     /// <summary>
     /// The worker that lists the devices.
@@ -154,8 +162,29 @@ public sealed class GenerationViewModelTests
         await page.GenerateCommand.ExecuteAsync(null);
 
         page.ErrorMessage.Should().Be(TestTexts.English.Get("Generation.EngineMissing"));
-        page.CanFixInSettings.Should().BeTrue();
+        page.FixSection.Should().Be(SettingsSection.LlamaCpp);
         await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default, default);
+
+        page.FixInSettingsCommand.Execute(null);
+        _opened.Should().Equal(SettingsSection.LlamaCpp);
+    }
+
+    /// <summary>
+    /// The page says that llama.cpp is missing as soon as it is shown, before the user tries.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Activate_WithoutTheEngine_SaysSo()
+    {
+        _llamaCpp.Locate().Returns((string?)null);
+        var page = await ReadyPage();
+
+        page.Activate();
+        page.IsEngineMissing.Should().BeTrue();
+
+        _llamaCpp.Locate().Returns("llama-tts");
+        page.Activate();
+        page.IsEngineMissing.Should().BeFalse();
     }
 
     /// <summary>
@@ -175,7 +204,8 @@ public sealed class GenerationViewModelTests
             _llamaCpp,
             _preferences,
             (_, _) => _player,
-            () => { });
+            new ResourceMeterViewModel(TestTexts.English, new ResourceMeter(Substitute.For<IProcessSampler>(), Substitute.For<IVideoMemoryReader>(), TimeProvider.System)),
+            _opened.Add);
 
         page.RefreshModels();
         await page.LoadDevicesAsync();

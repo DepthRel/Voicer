@@ -13,7 +13,7 @@
               ToolTip.Tip="{loc:Loc Player.Back}" AutomationProperties.Name="{loc:Loc Player.Back}">
         <controls:IconView IconKey="Icon.Back" />
       </Button>
-      <Button Grid.Column="1" Classes="accent" Margin="6,0" Padding="12,8" VerticalAlignment="Center"
+      <Button Grid.Column="1" Classes="play" Margin="6,0" VerticalAlignment="Center"
               Command="{Binding TogglePlayCommand}"
               ToolTip.Tip="{loc:Loc Player.PlayPause}" AutomationProperties.Name="{loc:Loc Player.PlayPause}">
         <Panel>
@@ -31,7 +31,7 @@
       <TextBlock Grid.Column="4" Classes="mono secondary" VerticalAlignment="Center" Text="{Binding TimeText}" />
     </Grid>
 
-    <Grid ColumnDefinitions="Auto,160,*,Auto,Auto">
+    <Grid ColumnDefinitions="Auto,160,*,Auto,Auto,Auto">
       <!-- The volume: the button turns the sound off and back on; the slider at zero is the sound off too. -->
       <Button Classes="icon" Padding="5" VerticalAlignment="Center" Command="{Binding ToggleMuteCommand}"
               ToolTip.Tip="{loc:Loc Player.Mute}" AutomationProperties.Name="{loc:Loc Player.Mute}">
@@ -42,8 +42,17 @@
       </Button>
       <Slider Grid.Column="1" Margin="8,0" VerticalAlignment="Center" Minimum="0" Maximum="100"
               Value="{Binding Volume}" AutomationProperties.Name="{loc:Loc Player.Volume}" />
-      <TextBlock Grid.Column="3" Classes="muted" Margin="0,0,10,0" VerticalAlignment="Center" Text="{loc:Loc Player.Speed}" />
-      <ComboBox Grid.Column="4" MinWidth="88" VerticalAlignment="Center" VerticalContentAlignment="Center"
+      <!-- The text of the record to the moment being played: the phrase goes to the middle of the text. -->
+      <Button Grid.Column="3" Classes="outline" Padding="12,6" Margin="0,0,18,0" VerticalAlignment="Center"
+              Command="{Binding SyncCommand}" IsVisible="{Binding CanSync}"
+              ToolTip.Tip="{loc:Loc Player.SyncHint}" AutomationProperties.Name="{loc:Loc Player.Sync}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <controls:IconView Classes="small" IconKey="Icon.Locate" Foreground="{StaticResource AccentHoverBrush}" />
+          <TextBlock Text="{loc:Loc Player.Sync}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+      <TextBlock Grid.Column="4" Classes="muted" Margin="0,0,10,0" VerticalAlignment="Center" Text="{loc:Loc Player.Speed}" />
+      <ComboBox Grid.Column="5" MinWidth="88" VerticalAlignment="Center" VerticalContentAlignment="Center"
                 ItemsSource="{Binding Speeds}" SelectedItem="{Binding SelectedSpeed}"
                 AutomationProperties.Name="{loc:Loc Player.Speed}">
         <ComboBox.ItemTemplate>

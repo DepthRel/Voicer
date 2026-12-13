@@ -3,11 +3,13 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Voicer.Core.Corrections;
 using Voicer.Core.Search;
+using Voicer.Core.Speakers;
 using Voicer.Core.Transcripts;
 using Voicer.Localization;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.History;
 using Voicer.UI.ViewModels.Formatting;
+using Voicer.UI.ViewModels.Items;
 
 namespace Voicer.UI.ViewModels.Dialogs;
 
@@ -64,6 +66,11 @@ public sealed partial class RecordViewModel : ObservableObject
     /// The piece the menu of the text points at, or <see langword="null"/>.
     /// </summary>
     private CorrectionTarget? _menuTarget;
+
+    /// <summary>
+    /// The moment of the sound the menu of the text points at, or <see langword="null"/>.
+    /// </summary>
+    private TimeSpan? _menuMoment;
 
     /// <summary>
     /// The corrected place the menu of the text points at, or <see langword="null"/>.
@@ -168,6 +175,12 @@ public sealed partial class RecordViewModel : ObservableObject
         Player = player;
         AudioNote = player is null ? audioNote ?? localizer.Get("Player.NoAudio") : null;
         Summary = summary;
+        Speakers = [.. Transcript.Speakers.Select((name, number) => new SpeakerItemViewModel(
+            number,
+            name,
+            localizer.Format("Speaker.Default", number + 1),
+            corrector is not null,
+            RenameSpeakerAsync))];
         _marked = Mark();
     }
 
@@ -220,6 +233,16 @@ public sealed partial class RecordViewModel : ObservableObject
     /// Gets a value indicating whether the record has a summary area.
     /// </summary>
     public bool HasSummary => Summary is not null;
+
+    /// <summary>
+    /// Gets the voices of the record, a name each; empty when the speakers were not told apart.
+    /// </summary>
+    public IReadOnlyList<SpeakerItemViewModel> Speakers { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether the record has voices.
+    /// </summary>
+    public bool HasSpeakers => Speakers.Count > 0;
 
     /// <summary>
     /// Gets a value indicating whether a status of the export is shown.
@@ -283,12 +306,32 @@ public sealed partial class RecordViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Brings the text to the moment of the player, even before the sound was played: marks the phrase said at that
+    /// moment, which the window then places in the middle of the text.
+    /// </summary>
+    /// <returns>The place of the phrase in the text, or <see langword="null"/> when nothing is said at that moment.</returns>
+    public TextMark? Synchronize()
+    {
+        if (Player is null)
+        {
+            return null;
+        }
+
+        _played = true;
+        FollowPlayer();
+
+        return Phrase;
+    }
+
+    /// <summary>
     /// Points the menu of the text at a click or a selection: what it would correct and which corrected place is there.
     /// </summary>
     /// <param name="at">The clicked character of the text; the beginning of the selection for a menu from the keyboard.</param>
     /// <param name="selection">The selection the click is in, or <see langword="null"/> for a click on a word.</param>
     public void PointAt(int at, TextMark? selection = null)
     {
+        _menuMoment = at >= 0 && Transcript.Segments.Count > 0 ? TranscriptLayout.MomentAt(Transcript, selection?.Start ?? at) : null;
+        SyncHereCommand.NotifyCanExecuteChanged();
         _menuTarget = _corrector?.Target(at, selection);
         _menuMark = _corrector?.MarkAt(at);
         CanCorrectHere = _menuTarget is not null;
@@ -311,6 +354,27 @@ public sealed partial class RecordViewModel : ObservableObject
 
         return _localizer.Format(correction.Replacement.Length == 0 ? "Record.WasDeleted" : "Record.WasText", correction.Original);
     }
+
+    /// <summary>
+    /// Moves the sound to the word the menu points at, or to the beginning of the selection, and brings the text there:
+    /// the phrase of that moment is marked and placed in the middle of the text.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanSyncHere))]
+    private void SyncHere()
+    {
+        if (Player is null || _menuMoment is not { } moment)
+        {
+            return;
+        }
+
+        Player.SeekAndSync(moment);
+    }
+
+    /// <summary>
+    /// Tells whether the menu can move the sound: the record has a player and the menu points at a phrase.
+    /// </summary>
+    /// <returns><see langword="true"/> when the sound can be moved there.</returns>
+    private bool CanSyncHere() => Player is not null && _menuMoment is not null;
 
     /// <summary>
     /// Opens the field of a correction for the piece the menu points at, with the sound paused.
@@ -402,12 +466,33 @@ public sealed partial class RecordViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Changes the corrections of the text, then shows the new text everywhere it is used; a failure is reported and the
-    /// text stays.
+    /// Keeps the name typed for a voice and shows it in the text; an empty or unchanged name, or one that cannot be kept,
+    /// gives the field the kept name back.
+    /// </summary>
+    /// <param name="speaker">The voice.</param>
+    /// <returns>A task that completes when the name is kept or put back.</returns>
+    private async Task RenameSpeakerAsync(SpeakerItemViewModel speaker)
+    {
+        var name = SpeakerNames.Clean(speaker.Name);
+        if (name is not null && name != speaker.SavedName && _corrector is not null)
+        {
+            await ChangeTextAsync(
+                () => _corrector.RenameSpeakerAsync(speaker.Number, name, CancellationToken.None),
+                "Record.RenameFailed");
+            speaker.SavedName = Transcript.SpeakerName(speaker.Number) ?? speaker.SavedName;
+        }
+
+        speaker.Name = speaker.SavedName;
+    }
+
+    /// <summary>
+    /// Changes the corrections or the names of the voices of the text, then shows the new text everywhere it is used; a
+    /// failure is reported and the text stays.
     /// </summary>
     /// <param name="change">The change, kept in the history.</param>
+    /// <param name="failureKey">The key of the text that reports a failure of the change; it takes the reason.</param>
     /// <returns>A task that completes when the change is kept or failed.</returns>
-    private async Task ChangeTextAsync(Func<Task> change)
+    private async Task ChangeTextAsync(Func<Task> change, string failureKey = "Record.CorrectFailed")
     {
         try
         {
@@ -416,7 +501,7 @@ public sealed partial class RecordViewModel : ObservableObject
         catch (IOException ex)
         {
             IsStatusError = true;
-            Status = _localizer.Format("Record.CorrectFailed", _localizer.Describe(ex));
+            Status = _localizer.Format(failureKey, _localizer.Describe(ex));
 
             return;
         }

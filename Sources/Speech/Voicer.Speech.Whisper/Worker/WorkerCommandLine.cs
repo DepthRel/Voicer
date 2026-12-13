@@ -1,19 +1,28 @@
 using System.Globalization;
 using Voicer.Core.Devices;
 using Voicer.Core.Protocol;
+using Voicer.Speech.Speakers;
 
 namespace Voicer.Speech.Whisper.Worker;
 
 /// <summary>
 /// The command line of the worker process: <c>devices</c>, or
-/// <c>transcribe --model &lt;file&gt; --audio &lt;file&gt; --device &lt;index&gt; [--vad &lt;file&gt;]</c>.
+/// <c>transcribe --model &lt;file&gt; --audio &lt;file&gt; --device &lt;index&gt; [--vad &lt;file&gt;]
+/// [--segmentation &lt;file&gt; --embedding &lt;file&gt; [--speakers &lt;count&gt;]]</c>.
 /// </summary>
 /// <param name="Command">The command, <see cref="WorkerProtocol.DEVICES_COMMAND"/> or <see cref="WorkerProtocol.TRANSCRIBE_COMMAND"/>.</param>
 /// <param name="ModelPath">The file of the model, for a recognition.</param>
 /// <param name="AudioPath">The WAV file, for a recognition.</param>
 /// <param name="DeviceIndex">The index of the video card, or <c>-1</c> for the processor.</param>
 /// <param name="DetectorPath">The file of the detector of speech, or <see langword="null"/> to recognize the whole sound.</param>
-public sealed record WorkerCommandLine(string Command, string? ModelPath, string? AudioPath, int DeviceIndex, string? DetectorPath = null)
+/// <param name="Speakers">What telling the speakers apart needs, or <see langword="null"/> not to tell them apart.</param>
+public sealed record WorkerCommandLine(
+    string Command,
+    string? ModelPath,
+    string? AudioPath,
+    int DeviceIndex,
+    string? DetectorPath = null,
+    SpeakerSearch? Speakers = null)
 {
     /// <summary>
     /// Reads the command line of the worker.
@@ -94,8 +103,59 @@ public sealed record WorkerCommandLine(string Command, string? ModelPath, string
             return false;
         }
 
+        if (!TryParseSpeakers(options, out var speakers, out problem))
+        {
+            return false;
+        }
+
         options.TryGetValue(WorkerProtocol.DETECTOR_OPTION, out var detector);
-        commandLine = new WorkerCommandLine(WorkerProtocol.TRANSCRIBE_COMMAND, model, audio, device, string.IsNullOrWhiteSpace(detector) ? null : detector);
+        commandLine = new WorkerCommandLine(
+            WorkerProtocol.TRANSCRIBE_COMMAND,
+            model,
+            audio,
+            device,
+            string.IsNullOrWhiteSpace(detector) ? null : detector,
+            speakers);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Reads the options that ask to tell the speakers apart: both models or none, and a count that is not negative.
+    /// </summary>
+    /// <param name="options">The options by name.</param>
+    /// <param name="speakers">What telling the speakers apart needs, or <see langword="null"/> when it is not asked.</param>
+    /// <param name="problem">What is wrong with the options, in English.</param>
+    /// <returns><see langword="true"/> for valid options.</returns>
+    private static bool TryParseSpeakers(IReadOnlyDictionary<string, string> options, out SpeakerSearch? speakers, out string? problem)
+    {
+        speakers = null;
+        problem = null;
+
+        options.TryGetValue(WorkerProtocol.SEGMENTATION_OPTION, out var segmentation);
+        options.TryGetValue(WorkerProtocol.EMBEDDING_OPTION, out var embedding);
+        var hasSegmentation = !string.IsNullOrWhiteSpace(segmentation);
+        var hasEmbedding = !string.IsNullOrWhiteSpace(embedding);
+        if (hasSegmentation != hasEmbedding)
+        {
+            problem = "Telling the speakers apart needs both --segmentation and --embedding.";
+
+            return false;
+        }
+
+        var count = SpeakerSearch.AUTO_COUNT;
+        if (options.TryGetValue(WorkerProtocol.SPEAKERS_OPTION, out var value) &&
+            (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < SpeakerSearch.AUTO_COUNT))
+        {
+            problem = $"The count of speakers '{value}' is not 0 or a positive number.";
+
+            return false;
+        }
+
+        if (hasSegmentation)
+        {
+            speakers = new SpeakerSearch(segmentation!, embedding!, count);
+        }
 
         return true;
     }

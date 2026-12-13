@@ -1,3 +1,5 @@
+using Voicer.Speech.Speakers;
+
 namespace Voicer.Speech.Whisper.Engine;
 
 /// <summary>
@@ -15,15 +17,21 @@ public interface ISpeechEngine
     /// The file of the detector of speech: only the stretches where someone speaks are recognized, and the times stay
     /// those of the file; <see langword="null"/> recognizes the whole sound.
     /// </param>
+    /// <param name="speakers">
+    /// What telling the speakers apart needs: every recognized piece then carries its voice; <see langword="null"/> does not
+    /// tell them apart.
+    /// </param>
     /// <param name="listener">Receives the progress and the recognized pieces as they come.</param>
     /// <param name="cancellationToken">Stops the recognition.</param>
     /// <returns>The language the model detected, or <see langword="null"/>.</returns>
     /// <exception cref="ModelLoadException">The model could not be loaded on the device.</exception>
+    /// <exception cref="SpeakerDetectorException">The models of the speakers could not be loaded.</exception>
     Task<string?> TranscribeAsync(
         string modelPath,
         string audioPath,
         int deviceIndex,
         string? detectorPath,
+        SpeakerSearch? speakers,
         ITranscriptionListener listener,
         CancellationToken cancellationToken);
 }

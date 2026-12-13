@@ -17,7 +17,7 @@ internal sealed class HistoryDatabase
     /// <summary>
     /// The version of the schema this build writes; it is kept in <c>PRAGMA user_version</c>.
     /// </summary>
-    internal const int SCHEMA_VERSION = 7;
+    internal const int SCHEMA_VERSION = 8;
 
     /// <summary>
     /// The schema of version 1: the records of the history and the fragments of their texts.
@@ -158,6 +158,21 @@ internal sealed class HistoryDatabase
         INSERT INTO passages_fts (passages_fts, rank) VALUES ('secure-delete', 1);
         INSERT INTO passages_fts (rowid, text) SELECT id, text FROM passages;
         PRAGMA user_version = 7;
+        """;
+
+    /// <summary>
+    /// The schema of version 8: the voice of every fragment (empty in every record kept before) and the names of the
+    /// voices of a record, gone with it.
+    /// </summary>
+    private const string SCHEMA_V8 = """
+        ALTER TABLE segments ADD COLUMN speaker INTEGER NULL;
+        CREATE TABLE speakers (
+            record_id INTEGER NOT NULL REFERENCES records (id) ON DELETE CASCADE,
+            number INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            PRIMARY KEY (record_id, number)
+        ) WITHOUT ROWID;
+        PRAGMA user_version = 8;
         """;
 
     /// <summary>
@@ -347,6 +362,11 @@ internal sealed class HistoryDatabase
                 UpgradeWithoutForeignKeys(connection, SCHEMA_V7);
             }
 
+            if (version < 8)
+            {
+                Upgrade(connection, SCHEMA_V8);
+            }
+
             _schemaReady = true;
         }
     }
@@ -374,7 +394,7 @@ internal sealed class HistoryDatabase
 
         foreach (var record in records)
         {
-            TextRows.InsertPassages(connection, transaction, record, TextRows.ReadSegments(connection, transaction, record));
+            TextRows.InsertPassages(connection, transaction, record, TextRows.ReadSegments(connection, transaction, record, withSpeakers: false));
         }
 
         Execute(connection, "PRAGMA user_version = 4;", transaction);

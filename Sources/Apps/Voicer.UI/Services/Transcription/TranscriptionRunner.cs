@@ -75,6 +75,7 @@ public sealed class TranscriptionRunner : ITranscriptionRunner
                 audio,
                 request.Device.Index,
                 request.DetectorPath,
+                request.Speakers,
                 new SyncProgress<WorkerEvent>(e => progress?.Report(ToProgress(e))),
                 cancellationToken).ConfigureAwait(false);
 
@@ -113,9 +114,12 @@ public sealed class TranscriptionRunner : ITranscriptionRunner
     /// <returns>The progress.</returns>
     private static TranscriptionProgress ToProgress(WorkerEvent workerEvent)
     {
-        return workerEvent.Kind == WorkerEventKind.Progress
-            ? new TranscriptionProgress(TranscriptionStage.Recognizing, workerEvent.Percent ?? 0)
-            : new TranscriptionProgress(TranscriptionStage.Recognizing, 0);
+        return workerEvent.Kind switch
+        {
+            WorkerEventKind.Progress => new TranscriptionProgress(TranscriptionStage.Recognizing, workerEvent.Percent ?? 0),
+            WorkerEventKind.FindingSpeakers => new TranscriptionProgress(TranscriptionStage.FindingSpeakers, workerEvent.Percent ?? 0),
+            _ => new TranscriptionProgress(TranscriptionStage.Recognizing, 0),
+        };
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Voicer.Core.History;
 using Voicer.Localization;
+using Voicer.UI.Enums;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.History;
 using Voicer.UI.Services.Search;
@@ -54,13 +55,20 @@ public sealed partial class HistoryViewModel : PageViewModelBase
     /// <param name="viewer">Opens the window of a record.</param>
     /// <param name="dialogs">Asks to confirm a deletion.</param>
     /// <param name="search">Searches the records and answers questions about them.</param>
-    public HistoryViewModel(ILocalizer localizer, ITranscriptHistory history, IRecordViewer viewer, IDialogService dialogs, IRecordSearchService search)
+    /// <param name="openSettings">Opens the settings at a place and lights it up, or <see langword="null"/>.</param>
+    public HistoryViewModel(
+        ILocalizer localizer,
+        ITranscriptHistory history,
+        IRecordViewer viewer,
+        IDialogService dialogs,
+        IRecordSearchService search,
+        Action<SettingsSection>? openSettings = null)
         : base(localizer)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _viewer = viewer ?? throw new ArgumentNullException(nameof(viewer));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
-        Search = new HistorySearchViewModel(localizer, search, viewer);
+        Search = new HistorySearchViewModel(localizer, search, viewer, openSettings);
         Entries.CollectionChanged += (_, _) => OnPropertyChanged(nameof(IsEmpty));
     }
 

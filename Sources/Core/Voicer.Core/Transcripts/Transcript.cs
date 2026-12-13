@@ -23,11 +23,16 @@ public sealed record Transcript(
     RecordKind Kind = RecordKind.Transcription)
 {
     /// <summary>
-    /// Gets the recognized text: a line per piece of speech, without empty pieces.
+    /// Gets the names of the voices of the record, at the number of each voice; empty when the speakers were not told
+    /// apart.
     /// </summary>
-    public string Text => string.Join(
-        Environment.NewLine,
-        Segments.Select(s => s.Text.Trim()).Where(t => t.Length > 0));
+    public IReadOnlyList<string> Speakers { get; init; } = [];
+
+    /// <summary>
+    /// Gets the recognized text: a line per piece of speech, without empty pieces; with voices, a paragraph per turn of a
+    /// voice, under its name (<see cref="TranscriptLayout"/>).
+    /// </summary>
+    public string Text => TranscriptLayout.Compose(this).Text;
 
     /// <summary>
     /// Gets the name of the recognized file without its folder.
@@ -38,4 +43,14 @@ public sealed record Transcript(
     /// Gets how long the recognized speech lasts: the end of its last fragment, or zero without speech.
     /// </summary>
     public TimeSpan Duration => Segments.Count == 0 ? TimeSpan.Zero : Segments.Max(s => s.End);
+
+    /// <summary>
+    /// Finds the name of a voice of the record.
+    /// </summary>
+    /// <param name="speaker">The number of the voice, or <see langword="null"/>.</param>
+    /// <returns>The name, or <see langword="null"/> for no voice or a number the record has no name for.</returns>
+    public string? SpeakerName(int? speaker)
+    {
+        return speaker is { } number && number >= 0 && number < Speakers.Count ? Speakers[number] : null;
+    }
 }

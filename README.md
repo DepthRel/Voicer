@@ -23,13 +23,17 @@ computer, on the video card or the processor: no cloud, no account, nothing leav
 ## Features
 
 - **Speech to text.** Drop an MP3, WAV, MP4, MKV or any other media file and get its text, with Whisper (large-v3,
-  turbo, medium, small) in about a hundred languages. Export to Markdown.
+  turbo, medium, small) in about a hundred languages. Tell the speakers apart if you wish: `[Voice 1]: …`,
+  `[Voice 2]: …`, each voice named as you like. Export to Markdown.
 - **Text to speech.** Paste a script, pick a voice or give a sample of your own, and get a narration in WAV.
 - **History.** Every text and every narration is kept with its sound and plays back from any moment.
 - **Search and questions.** Find records by words or by meaning, ask a question and get an answer with references.
   The found words and passages are marked; the search by meaning runs on a downloaded model, no server needed.
 - **Summaries.** A light model of Voicer, or a language model on your own server (LM Studio, Ollama, llama.cpp…),
   sums up a long recording.
+- **Nothing behind your back.** Every model is downloaded in the settings when you ask; what is missing is marked, and
+  a page that needs it leads you straight to it. While a recognition or a narration runs, a quiet line beside its
+  progress shows the processor, the memory and the video memory it takes.
 - **Six languages** of the interface: English, Deutsch, Español, Français, Português, Русский.
 
 ## Getting started
@@ -46,7 +50,8 @@ Build from source: `dotnet build Voicer.slnx`, then `dotnet run --project Source
 
 .NET 10 and [Avalonia](https://avaloniaui.net/) ·
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) through [Whisper.net](https://github.com/sandrohanea/whisper.net),
-Silero VAD · [llama.cpp](https://github.com/ggml-org/llama.cpp) with Qwen3-TTS, Chatterbox, Kokoro and bge-m3 ·
+Silero VAD · [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with pyannote segmentation and 3D-Speaker ·
+[llama.cpp](https://github.com/ggml-org/llama.cpp) with Qwen3-TTS, Chatterbox, Kokoro and bge-m3 ·
 [FFmpeg](https://ffmpeg.org/) · SQLite · OpenAL Soft. Video cards through Vulkan (Windows, Linux) and Metal (Apple
 silicon).
 

@@ -150,12 +150,12 @@ public sealed class SqliteCorrectionsTests : IDisposable
     public async Task FileOfVersion5_IsUpgraded()
     {
         var id = await new SqliteTranscriptHistory(File).AddAsync(Talk("Привет."), null, CancellationToken.None);
-        Count("DROP TABLE corrections; PRAGMA user_version = 5; SELECT 0;");
+        Count("DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; DROP TABLE corrections; PRAGMA user_version = 5; SELECT 0;");
 
         var text = await new SqliteTranscriptHistory(File).FindTextAsync(id, CancellationToken.None);
 
         text!.Corrections.Should().BeEmpty();
-        Count("PRAGMA user_version;").Should().Be(7);
+        Count("PRAGMA user_version;").Should().Be(8);
     }
 
     /// <summary>

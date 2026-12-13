@@ -1,6 +1,7 @@
 using FluentAssertions;
 using NSubstitute;
 using Voicer.Core.Search;
+using Voicer.UI.Enums;
 using Voicer.UI.Services.History;
 using Voicer.UI.Services.Search;
 using Voicer.UI.ViewModels.Items;
@@ -92,6 +93,28 @@ public sealed class HistorySearchViewModelTests
 
         _search.Error.Should().Be(TestTexts.Russian.Get("Summary.NotConfigured"));
         await _service.DidNotReceiveWithAnyArgs().AskAsync(default!, default, default, default);
+    }
+
+    /// <summary>
+    /// Without a model that answers, the search leads to the place of the settings where it is chosen; another failure
+    /// does not.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Ask_WithoutAModel_LeadsToTheSettings()
+    {
+        var opened = new List<SettingsSection>();
+        var search = new HistorySearchViewModel(TestTexts.Russian, _service, _viewer, opened.Add) { Query = "бюджет" };
+
+        await search.AskCommand.ExecuteAsync(null);
+        search.NeedsSummaryModel.Should().BeTrue();
+        search.OpenSummarySettingsCommand.Execute(null);
+
+        opened.Should().Equal(SettingsSection.Summaries);
+
+        _service.SearchAsync(default!, default, default).ReturnsForAnyArgs(Task.FromException<IReadOnlyList<PassageHit>>(new HttpRequestException("refused")));
+        await search.SearchCommand.ExecuteAsync(null);
+        search.NeedsSummaryModel.Should().BeFalse();
     }
 
     /// <summary>

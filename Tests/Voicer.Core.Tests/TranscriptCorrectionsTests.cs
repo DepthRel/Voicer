@@ -149,6 +149,29 @@ public sealed class TranscriptCorrectionsTests
     }
 
     /// <summary>
+    /// With voices a click on a word of the second turn corrects it in its phrase, and a click on the name of a voice
+    /// corrects nothing; the corrected word is marked where it is shown.
+    /// </summary>
+    [Fact]
+    public void Target_WithVoices_SkipsTheNames()
+    {
+        var original = Record((0, 2, " Are you sure?"), (2, 4, " Absolutly!")) with { Speakers = ["Anna", "Boris"] };
+        original = original with { Segments = [original.Segments[0] with { Speaker = 0 }, original.Segments[1] with { Speaker = 1 }] };
+        var text = new RecordText(original, []);
+        var shown = original.Text;
+        var word = shown.IndexOf("Absolutly", StringComparison.Ordinal);
+
+        TranscriptCorrections.Target(text, shown.IndexOf("Boris", StringComparison.Ordinal)).Should().BeNull();
+        var target = TranscriptCorrections.Target(text, word + 2);
+        target.Should().Be(new CorrectionTarget(1, 0, 9, new TextMark(word, 9), "Absolutly"));
+
+        var corrections = TranscriptCorrections.Put(text, target!, "Absolutely", _now)!;
+        var result = TranscriptCorrections.Apply(original, corrections);
+        result.Transcript.Text.Should().Be("[Anna]: Are you sure?" + Environment.NewLine + "[Boris]: Absolutely!");
+        result.Marks.Should().ContainSingle().Which.Range.Should().Be(new TextMark(word, 10));
+    }
+
+    /// <summary>
     /// A click inside a corrected place takes the whole correction, and the field shows what is there now.
     /// </summary>
     [Fact]
