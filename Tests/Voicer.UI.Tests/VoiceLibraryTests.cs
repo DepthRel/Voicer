@@ -86,7 +86,7 @@ public sealed class VoiceLibraryTests : IDisposable
     [Fact]
     public async Task Import_EncodesStoresAndCleansUp()
     {
-        var sample = await _library.ImportFileAsync(@"C:\x\Anna   calm.mp3", CancellationToken.None);
+        var sample = await _library.ImportFileAsync(Path.Combine("x", "Anna   calm.mp3"),CancellationToken.None);
 
         sample.Name.Should().Be("Anna calm");
         await _store.Received(1).AddAsync(
