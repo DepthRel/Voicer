@@ -6,6 +6,7 @@
         xmlns:views="using:Voicer.UI.Views.Controls"
         xmlns:items="using:Voicer.UI.ViewModels.Items"
         xmlns:speakers="using:Voicer.Core.Speakers"
+        xmlns:synthesis="using:Voicer.Core.Synthesis"
         x:Class="Voicer.UI.Views.Dialogs.RecordWindow"
         x:DataType="vm:RecordViewModel"
         Title="{Binding Title}"
@@ -60,19 +61,64 @@
                                  Text="{Binding Name}"
                                  MaxLength="{x:Static speakers:SpeakerNames.MAX_LENGTH}"
                                  IsReadOnly="{Binding !CanRename}"
-                                 LostFocus="OnSpeakerLostFocus"
+                                 controls:InlineEdit.CommitCommand="{Binding CommitCommand}"
+                                 controls:InlineEdit.RevertCommand="{Binding RevertCommand}"
                                  ToolTip.Tip="{Binding Label}"
-                                 AutomationProperties.Name="{Binding Label}">
-                          <TextBox.KeyBindings>
-                            <KeyBinding Gesture="Enter" Command="{Binding CommitCommand}" />
-                          </TextBox.KeyBindings>
-                        </TextBox>
+                                 AutomationProperties.Name="{Binding Label}" />
+                        <Button Classes="icon" Padding="3" Margin="2,0,0,0" VerticalAlignment="Center"
+                                Command="{Binding MakeSampleCommand}" IsVisible="{Binding CanMakeSample}"
+                                ToolTip.Tip="{loc:Loc SpeakerSample.Make}" AutomationProperties.Name="{loc:Loc SpeakerSample.Make}">
+                          <controls:IconView Classes="small" IconKey="Icon.Mic" />
+                        </Button>
                       </StackPanel>
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
+          </Grid>
+        </Border>
+        <!-- A voice made into a sample of the voice library: its longest phrases, listened to, named and saved. -->
+        <Border Classes="card" Padding="16,12" Margin="0,0,0,12" IsVisible="{Binding HasSpeakerSample}">
+          <Grid ColumnDefinitions="*,Auto">
+            <ContentControl Content="{Binding SpeakerSample}">
+              <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:SpeakerSampleViewModel">
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="section" FontSize="13" Text="{loc:Loc SpeakerSample.Title}" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsPreparing}">
+                      <Arc Classes="busy-ring" Width="18" Height="18" StrokeThickness="2" VerticalAlignment="Center" />
+                      <TextBlock Classes="muted" VerticalAlignment="Center" Text="{loc:Loc SpeakerSample.Preparing}" />
+                    </StackPanel>
+                    <TextBlock Classes="danger" TextWrapping="Wrap" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+                    <TextBlock Classes="success" TextWrapping="Wrap" Text="{Binding Status}" IsVisible="{Binding HasStatus}" />
+                    <Grid ColumnDefinitions="Auto,2*,3*,Auto" IsVisible="{Binding !IsSaved}">
+                      <Button Classes="icon" VerticalAlignment="Center" Command="{Binding ListenCommand}"
+                              ToolTip.Tip="{loc:Loc SampleRecorder.Listen}" AutomationProperties.Name="{loc:Loc SampleRecorder.Listen}">
+                        <Panel>
+                          <controls:IconView IconKey="Icon.Play" IsVisible="{Binding !IsListening}" />
+                          <controls:IconView IconKey="Icon.Stop" IsVisible="{Binding IsListening}" />
+                        </Panel>
+                      </Button>
+                      <TextBox Grid.Column="1" Margin="8,0,0,0" Text="{Binding Name}"
+                               PlaceholderText="{loc:Loc SampleRecorder.NamePlaceholder}"
+                               MaxLength="{x:Static synthesis:VoiceSampleText.NAME_MAX_LENGTH}"
+                               AutomationProperties.Name="{loc:Loc SampleRecorder.NamePlaceholder}" />
+                      <TextBox Grid.Column="2" Margin="8,0,0,0" Text="{Binding Description}"
+                               PlaceholderText="{loc:Loc VoiceLibrary.DescriptionPlaceholder}"
+                               MaxLength="{x:Static synthesis:VoiceSampleText.DESCRIPTION_MAX_LENGTH}"
+                               AutomationProperties.Name="{loc:Loc VoiceLibrary.DescriptionPlaceholder}" />
+                      <Button Grid.Column="3" Classes="accent" Margin="8,0,0,0" Command="{Binding SaveCommand}"
+                              Content="{loc:Loc SpeakerSample.Save}" />
+                    </Grid>
+                  </StackPanel>
+                </DataTemplate>
+              </ContentControl.ContentTemplate>
+            </ContentControl>
+            <Button Grid.Column="1" Classes="icon" VerticalAlignment="Top" Margin="8,0,0,0" Command="{Binding CloseSpeakerSampleCommand}"
+                    ToolTip.Tip="{loc:Loc Common.Close}" AutomationProperties.Name="{loc:Loc Common.Close}">
+              <controls:IconView IconKey="Icon.X" />
+            </Button>
           </Grid>
         </Border>
       </StackPanel>

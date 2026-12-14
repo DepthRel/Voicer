@@ -32,7 +32,7 @@ internal static class FfmpegConversion
     /// <returns>How long the sound of the source lasts.</returns>
     /// <exception cref="FileNotFoundException">FFmpeg or the source is not found.</exception>
     /// <exception cref="InvalidDataException">The source has no sound, or FFmpeg failed.</exception>
-    internal static async Task<TimeSpan> RunAsync(
+    internal static Task<TimeSpan> RunAsync(
         IFfmpegLocator locator,
         string source,
         string destination,
@@ -40,23 +40,56 @@ internal static class FfmpegConversion
         IProgress<double>? progress,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(locator);
         ArgumentException.ThrowIfNullOrWhiteSpace(source);
+
+        return RunAsync(locator, [source], destination, outputOptions, progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// Converts the sound of several files into one, as the options of the output say (a mix, say).
+    /// </summary>
+    /// <param name="locator">Finds FFmpeg.</param>
+    /// <param name="sources">The files whose sound is read, in the order of their input numbers.</param>
+    /// <param name="destination">The file to write.</param>
+    /// <param name="outputOptions">The options of the output (filters, codec, format), without the files.</param>
+    /// <param name="progress">Receives the progress, from 0 to 100, measured against the first file.</param>
+    /// <param name="cancellationToken">Stops FFmpeg and removes the output.</param>
+    /// <returns>How long the sound of the first file lasts.</returns>
+    /// <exception cref="FileNotFoundException">FFmpeg or a source is not found.</exception>
+    /// <exception cref="InvalidDataException">A source has no sound, or FFmpeg failed.</exception>
+    internal static async Task<TimeSpan> RunAsync(
+        IFfmpegLocator locator,
+        IReadOnlyList<string> sources,
+        string destination,
+        IReadOnlyList<string> outputOptions,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(locator);
+        ArgumentNullException.ThrowIfNull(sources);
         ArgumentException.ThrowIfNullOrWhiteSpace(destination);
         ArgumentNullException.ThrowIfNull(outputOptions);
+        if (sources.Count == 0)
+        {
+            throw new ArgumentException("At least one source is needed.", nameof(sources));
+        }
 
         var ffmpeg = locator.Locate() ??
             throw LocalizedError.Create(m => new FileNotFoundException(m), "Ffmpeg.Missing");
-        var input = Path.GetFullPath(source);
-        if (!File.Exists(input))
+        var inputs = sources.Select(Path.GetFullPath).ToList();
+        foreach (var file in inputs)
         {
-            throw LocalizedError.Create(m => new FileNotFoundException(m, input), "Audio.SourceMissing", input);
+            if (!File.Exists(file))
+            {
+                throw LocalizedError.Create(m => new FileNotFoundException(m, file), "Audio.SourceMissing", file);
+            }
         }
 
+        var input = inputs[0];
         var output = Path.GetFullPath(destination);
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 
-        using var process = new Process { StartInfo = CreateStartInfo(ffmpeg, input, output, outputOptions) };
+        using var process = new Process { StartInfo = CreateStartInfo(ffmpeg, inputs, output, outputOptions) };
         var log = new Queue<string>();
         var duration = TimeSpan.Zero;
         var noAudio = false;
@@ -150,11 +183,11 @@ internal static class FfmpegConversion
     /// Describes the start of FFmpeg: no shell, every argument on its own.
     /// </summary>
     /// <param name="ffmpeg">The program.</param>
-    /// <param name="input">The full path of the source.</param>
+    /// <param name="inputs">The full paths of the sources.</param>
     /// <param name="output">The full path of the output.</param>
     /// <param name="outputOptions">The options of the output.</param>
     /// <returns>The start information.</returns>
-    private static ProcessStartInfo CreateStartInfo(string ffmpeg, string input, string output, IReadOnlyList<string> outputOptions)
+    private static ProcessStartInfo CreateStartInfo(string ffmpeg, IReadOnlyList<string> inputs, string output, IReadOnlyList<string> outputOptions)
     {
         var start = new ProcessStartInfo(ffmpeg)
         {
@@ -166,7 +199,7 @@ internal static class FfmpegConversion
         };
 
         // The paths are full, so a file name that starts with a dash is never read as an option.
-        foreach (var argument in _commonOptions.Concat(["-i", input]).Concat(outputOptions).Append(output))
+        foreach (var argument in _commonOptions.Concat(inputs.SelectMany(input => new[] { "-i", input })).Concat(outputOptions).Append(output))
         {
             start.ArgumentList.Add(argument);
         }

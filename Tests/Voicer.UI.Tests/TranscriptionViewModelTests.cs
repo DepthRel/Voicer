@@ -7,9 +7,11 @@ using Voicer.Core.History;
 using Voicer.Core.Models;
 using Voicer.Core.Summaries;
 using Voicer.Core.Transcripts;
+using Voicer.Media;
 using Voicer.Media.Ffmpeg;
 using Voicer.Speech.Speakers;
 using Voicer.UI.Enums;
+using Voicer.UI.Services.Capture;
 using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.History;
@@ -594,8 +596,9 @@ public sealed class TranscriptionViewModelTests
     /// <summary>
     /// Builds the page over the fakes of the test.
     /// </summary>
+    /// <param name="recording">What recording sound needs, or <see langword="null"/>.</param>
     /// <returns>The page.</returns>
-    private TranscriptionViewModel Page()
+    private TranscriptionViewModel Page(SoundRecording? recording = null)
     {
         return new TranscriptionViewModel(
             TestTexts.English,
@@ -612,7 +615,8 @@ public sealed class TranscriptionViewModelTests
             _speakerModels,
             _speakerPreferences,
             new ResourceMeterViewModel(TestTexts.English, new ResourceMeter(_processes, Substitute.For<IVideoMemoryReader>(), TimeProvider.System)),
-            _opened.Add);
+            _opened.Add,
+            recording: recording);
     }
 
     /// <summary>
@@ -635,5 +639,117 @@ public sealed class TranscriptionViewModelTests
         await _page.LoadDevicesAsync();
 
         return transcript;
+    }
+
+    /// <summary>
+    /// A recording left unfinished is offered on the start and, restored, becomes the source.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task Recovery_MakesTheUnfinishedRecordingTheSource()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "voicer-recovery-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (store, mixed) = Recorded(root);
+            _dialogs.ConfirmAsync(default!).ReturnsForAnyArgs(true);
+            var page = Page(Recording(store, canRecover: true));
+
+            page.Activate();
+            await Task.Yield();
+
+            await _dialogs.Received(1).ConfirmAsync(Arg.Is<ConfirmDialogViewModel>(q => q.Title == TestTexts.English.Get("Recording.RestoreTitle")));
+            page.SourcePath.Should().Be(mixed);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// A recorded source that is not in the history yet is dropped only after the user agrees, and is then deleted.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task ClearingARecordingNotInTheHistory_AsksFirst()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "voicer-drop-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (store, mixed) = Recorded(root);
+            var page = Page(Recording(store, canRecover: false));
+            await page.SetSourceAsync(mixed);
+            _dialogs.ConfirmAsync(default!).ReturnsForAnyArgs(false, true);
+
+            await page.ClearSourceCommand.ExecuteAsync(null);
+            page.HasSource.Should().BeTrue();
+            File.Exists(mixed).Should().BeTrue();
+
+            await page.ClearSourceCommand.ExecuteAsync(null);
+            page.HasSource.Should().BeFalse();
+            Directory.EnumerateDirectories(root).Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// A recorded source whose record is in the history goes without a question.
+    /// </summary>
+    /// <returns>A task that completes with the test.</returns>
+    [Fact]
+    public async Task ClearingARecordingKeptInTheHistory_DoesNotAsk()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "voicer-kept-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (store, mixed) = Recorded(root);
+            store.MarkKept(store.FolderOf(mixed)!);
+            var page = Page(Recording(store, canRecover: false));
+            await page.SetSourceAsync(mixed);
+
+            await page.ClearSourceCommand.ExecuteAsync(null);
+
+            await _dialogs.DidNotReceiveWithAnyArgs().ConfirmAsync(default!);
+            Directory.EnumerateDirectories(root).Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Makes a recording already mixed in a folder of recordings.
+    /// </summary>
+    /// <param name="root">The folder of the recordings.</param>
+    /// <returns>The recordings and the mixed file.</returns>
+    private static (RecordingStore Store, string Mixed) Recorded(string root)
+    {
+        var store = new RecordingStore(root);
+        var folder = store.Create(DateTimeOffset.UnixEpoch);
+        var mixed = Path.Combine(folder, "Recording 1970-01-01 00-00.flac");
+        File.WriteAllBytes(mixed, [1]);
+        store.SetMixed(folder, mixed);
+
+        return (store, mixed);
+    }
+
+    /// <summary>
+    /// Gives the page what recording needs, without a panel.
+    /// </summary>
+    /// <param name="store">The recordings.</param>
+    /// <param name="canRecover">Whether the page offers to restore recordings.</param>
+    /// <returns>What recording needs.</returns>
+    private static SoundRecording Recording(RecordingStore store, bool canRecover)
+    {
+        return new SoundRecording(
+            () => throw new InvalidOperationException("No panel in these tests."),
+            store,
+            new RecordingMixdown(store, Substitute.For<IRecordingMixer>(), TestTexts.English),
+            canRecover);
     }
 }

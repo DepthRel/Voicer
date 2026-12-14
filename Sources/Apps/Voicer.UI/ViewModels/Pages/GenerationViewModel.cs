@@ -3,7 +3,6 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Voicer.Core.Devices;
-using Voicer.Core.Media;
 using Voicer.Core.Playback;
 using Voicer.Core.Synthesis;
 using Voicer.Localization;
@@ -15,6 +14,7 @@ using Voicer.UI.Services.Devices;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.Generation;
 using Voicer.UI.Services.History;
+using Voicer.UI.Services.Voices;
 using Voicer.UI.Services.Worker;
 using Voicer.UI.ViewModels.Dialogs;
 using Voicer.UI.ViewModels.Formatting;
@@ -80,6 +80,21 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     private readonly Func<string, TimeSpan, IAudioPlayer> _createPlayer;
 
     /// <summary>
+    /// The voice library the sample is chosen from.
+    /// </summary>
+    private readonly IVoiceLibrary _library;
+
+    /// <summary>
+    /// Plays the chosen sample to listen to it.
+    /// </summary>
+    private readonly ISamplePreview _preview;
+
+    /// <summary>
+    /// Creates the view model of the window of the voice library.
+    /// </summary>
+    private readonly Func<VoiceLibraryViewModel> _createLibrary;
+
+    /// <summary>
     /// Opens the settings at a place and lights it up, where models and tools are installed.
     /// </summary>
     private readonly Action<SettingsSection> _openSettings;
@@ -108,6 +123,17 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// Whether the devices were asked for already.
     /// </summary>
     private bool _devicesRequested;
+
+    /// <summary>
+    /// Whether the samples of the library were asked for already.
+    /// </summary>
+    private bool _samplesRequested;
+
+    /// <summary>
+    /// Whether the samples were listed once: the first list chooses the remembered sample, the next ones keep the choice
+    /// of the user.
+    /// </summary>
+    private bool _samplesLoaded;
 
     /// <summary>
     /// How long the last generation took.
@@ -145,12 +171,18 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     private VoiceOptionViewModel? _selectedVoice;
 
     /// <summary>
-    /// The file with a sample of the voice, or <see langword="null"/>.
+    /// The chosen sample of the voice library, or <see langword="null"/>.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSample), nameof(SampleName), nameof(ShowSampleHint))]
-    [NotifyCanExecuteChangedFor(nameof(ClearSampleCommand))]
-    private string? _samplePath;
+    [NotifyPropertyChangedFor(nameof(HasSample), nameof(ShowSampleHint))]
+    [NotifyCanExecuteChangedFor(nameof(ClearSampleCommand), nameof(PlaySampleCommand))]
+    private VoiceSampleOptionViewModel? _selectedSample;
+
+    /// <summary>
+    /// Whether the chosen sample plays.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSamplePlaying;
 
     /// <summary>
     /// The chosen device, or <see langword="null"/>.
@@ -170,7 +202,7 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(CancelCommand), nameof(BrowseSampleCommand), nameof(ClearSampleCommand), nameof(SaveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(GenerateCommand), nameof(CancelCommand), nameof(OpenLibraryCommand), nameof(ClearSampleCommand), nameof(SaveCommand))]
     private bool _isBusy;
 
     /// <summary>
@@ -250,6 +282,9 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// <param name="llamaCpp">The locator of llama.cpp.</param>
     /// <param name="preferences">Keeps the choices of the page.</param>
     /// <param name="createPlayer">Creates the player of a sound file of a known length.</param>
+    /// <param name="library">The voice library the sample is chosen from.</param>
+    /// <param name="preview">Plays the chosen sample to listen to it.</param>
+    /// <param name="createLibrary">Creates the view model of the window of the voice library.</param>
     /// <param name="meter">Measures what the generation takes from the computer.</param>
     /// <param name="openSettings">Opens the settings at a place and lights it up.</param>
     /// <param name="time">The clock that measures a generation; the system clock by default.</param>
@@ -264,6 +299,9 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         ILlamaCppLocator llamaCpp,
         IGenerationPreferencesStore preferences,
         Func<string, TimeSpan, IAudioPlayer> createPlayer,
+        IVoiceLibrary library,
+        ISamplePreview preview,
+        Func<VoiceLibraryViewModel> createLibrary,
         ResourceMeterViewModel meter,
         Action<SettingsSection> openSettings,
         TimeProvider? time = null)
@@ -278,12 +316,15 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
         _llamaCpp = llamaCpp ?? throw new ArgumentNullException(nameof(llamaCpp));
         _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         _createPlayer = createPlayer ?? throw new ArgumentNullException(nameof(createPlayer));
+        _library = library ?? throw new ArgumentNullException(nameof(library));
+        _preview = preview ?? throw new ArgumentNullException(nameof(preview));
+        _createLibrary = createLibrary ?? throw new ArgumentNullException(nameof(createLibrary));
         Meter = meter ?? throw new ArgumentNullException(nameof(meter));
         _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
         _time = time ?? TimeProvider.System;
 
         _remembered = preferences.Load();
-        _samplePath = File.Exists(_remembered.SamplePath) ? _remembered.SamplePath : null;
+        _preview.Changed += OnPreviewChanged;
     }
 
     /// <summary>
@@ -343,14 +384,14 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     public bool CanUseSample => SelectedModel?.CanCloneVoice == true;
 
     /// <summary>
-    /// Gets a value indicating whether a sample of the voice is chosen.
+    /// Gets the samples of the voice library, the newest first.
     /// </summary>
-    public bool HasSample => SamplePath is not null;
+    public ObservableCollection<VoiceSampleOptionViewModel> Samples { get; } = [];
 
     /// <summary>
-    /// Gets the name of the file with the sample.
+    /// Gets a value indicating whether a sample of the voice is chosen.
     /// </summary>
-    public string SampleName => SamplePath is null ? string.Empty : Path.GetFileName(SamplePath);
+    public bool HasSample => SelectedSample is not null;
 
     /// <summary>
     /// Gets a value indicating whether the chosen model asks for a sample that is not chosen.
@@ -445,6 +486,47 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
             _devicesRequested = true;
             _ = LoadDevicesAsync();
         }
+
+        if (!_samplesRequested)
+        {
+            _samplesRequested = true;
+            _ = LoadSamplesAsync();
+        }
+    }
+
+    /// <summary>
+    /// Lists the samples of the voice library, keeping the chosen one when it is still there: the remembered one the
+    /// first time, after bringing the file a previous version remembered into the library.
+    /// </summary>
+    /// <returns>A task that completes when the list is filled or the failure is shown.</returns>
+    public async Task LoadSamplesAsync()
+    {
+        var chosen = _samplesLoaded ? SelectedSample?.Id : _remembered.SampleId;
+        if (!_samplesLoaded && chosen is null && _remembered.LegacySamplePath is { } legacy)
+        {
+            chosen = await ImportLegacySampleAsync(legacy);
+        }
+
+        IReadOnlyList<VoiceSample> samples;
+        try
+        {
+            samples = await _library.ListAsync(CancellationToken.None);
+        }
+        catch (IOException ex)
+        {
+            ShowError(Localizer.Format("VoiceLibrary.LoadFailed", Localizer.Describe(ex)));
+
+            return;
+        }
+
+        _samplesLoaded = true;
+        Samples.Clear();
+        foreach (var sample in samples)
+        {
+            Samples.Add(new VoiceSampleOptionViewModel(sample));
+        }
+
+        SelectedSample = Samples.FirstOrDefault(s => s.Id == chosen);
     }
 
     /// <summary>
@@ -494,6 +576,8 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     {
         _generation?.Cancel();
         Player?.Dispose();
+        _preview.Changed -= OnPreviewChanged;
+        _preview.Stop();
     }
 
     /// <summary>
@@ -544,7 +628,29 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
 
         var model = SelectedModel!;
         var device = SelectedDevice!;
-        var sample = CanUseSample ? SamplePath : null;
+        string? sample = null;
+        if (CanUseSample && SelectedSample is { } chosen)
+        {
+            try
+            {
+                sample = await _library.ExportAsync(chosen.Id, CancellationToken.None);
+            }
+            catch (IOException ex)
+            {
+                ShowError(Localizer.Format("Generation.Failed", Localizer.Describe(ex)));
+
+                return;
+            }
+
+            if (sample is null)
+            {
+                await LoadSamplesAsync();
+                ShowError(Localizer.Get("Generation.SampleGone"));
+
+                return;
+            }
+        }
+
         var voice = new SynthesisVoice(model, SelectedLanguage!.Code, SelectedVoice?.Id, sample, device.Device);
         var request = new GenerationRequest(Text, voice, device.Title);
         Remember(voice);
@@ -593,6 +699,10 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
             _generation = null;
             IsBusy = false;
             Progress = null;
+            if (sample is not null)
+            {
+                _library.Release(sample);
+            }
         }
     }
 
@@ -617,30 +727,36 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// Picks a file with a sample of the voice: any audio or video file; its first thirty seconds are taken.
+    /// Opens the window of the voice library, then lists its samples again, keeping the chosen one when it stayed.
     /// </summary>
-    /// <returns>A task that completes when the picker is closed.</returns>
+    /// <returns>A task that completes when the window is closed and the list is filled.</returns>
     [RelayCommand(CanExecute = nameof(IsIdle))]
-    private async Task BrowseSampleAsync()
+    private async Task OpenLibraryAsync()
     {
-        var path = await _dialogs.PickMediaFileAsync(
-            Localizer.Get("Generation.SamplePickerTitle"),
-            Localizer.Get("Transcription.PickerFilter"),
-            MediaFormats.AllExtensions);
-        if (path is null)
+        using (var library = _createLibrary())
         {
-            return;
+            await library.LoadAsync();
+            await _dialogs.ShowVoiceLibraryAsync(library);
         }
 
-        if (!MediaFormats.IsSupported(path))
+        await LoadSamplesAsync();
+    }
+
+    /// <summary>
+    /// Plays the chosen sample, or stops it.
+    /// </summary>
+    /// <returns>A task that completes when the sample plays or stopped.</returns>
+    [RelayCommand(CanExecute = nameof(HasSample))]
+    private async Task PlaySampleAsync()
+    {
+        try
         {
-            ShowError(Localizer.Format("Transcription.Unsupported", Path.GetFileName(path)));
-
-            return;
+            await _preview.ToggleAsync(SelectedSample!.Sample, CancellationToken.None);
         }
-
-        ErrorMessage = null;
-        SamplePath = Path.GetFullPath(path);
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            ShowError(Localizer.Format("VoiceLibrary.PlayFailed", Localizer.Describe(ex)));
+        }
     }
 
     /// <summary>
@@ -649,7 +765,57 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     [RelayCommand(CanExecute = nameof(CanClearSample))]
     private void ClearSample()
     {
-        SamplePath = null;
+        SelectedSample = null;
+    }
+
+    /// <summary>
+    /// Follows whether the newly chosen sample plays.
+    /// </summary>
+    /// <param name="value">The chosen sample.</param>
+    partial void OnSelectedSampleChanged(VoiceSampleOptionViewModel? value)
+    {
+        OnPreviewChanged(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Marks whether the chosen sample plays.
+    /// </summary>
+    /// <param name="sender">The preview.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnPreviewChanged(object? sender, EventArgs e)
+    {
+        IsSamplePlaying = SelectedSample is { } chosen && _preview.PlayingId == chosen.Id;
+    }
+
+    /// <summary>
+    /// Brings the file with a sample a version before the voice library remembered into the library, once: a file that
+    /// is gone is forgotten; one that cannot be added now is tried again on the next start.
+    /// </summary>
+    /// <param name="path">The remembered file.</param>
+    /// <returns>The identifier of the added sample, or <see langword="null"/>.</returns>
+    private async Task<long?> ImportLegacySampleAsync(string path)
+    {
+        if (!File.Exists(path))
+        {
+            _remembered = _remembered with { LegacySamplePath = null };
+            SavePreferences();
+
+            return null;
+        }
+
+        try
+        {
+            var sample = await _library.ImportFileAsync(path, CancellationToken.None);
+            _remembered = _remembered with { SampleId = sample.Id, LegacySamplePath = null };
+            SavePreferences();
+
+            return sample.Id;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException or IOException or UnauthorizedAccessException)
+        {
+            // FFmpeg is missing or the library cannot be written now: the path stays for the next start.
+            return null;
+        }
     }
 
     /// <summary>
@@ -828,7 +994,15 @@ public sealed partial class GenerationViewModel : PageViewModelBase, IDisposable
     /// <param name="voice">How the text is spoken.</param>
     private void Remember(SynthesisVoice voice)
     {
-        _remembered = new GenerationPreferences(voice.Model.Id, voice.Language, voice.Voice, SamplePath);
+        _remembered = new GenerationPreferences(voice.Model.Id, voice.Language, voice.Voice, SelectedSample?.Id, _remembered.LegacySamplePath);
+        SavePreferences();
+    }
+
+    /// <summary>
+    /// Writes the remembered choices; a failure is ignored, the choices are made again next time.
+    /// </summary>
+    private void SavePreferences()
+    {
         try
         {
             _preferences.Save(_remembered);

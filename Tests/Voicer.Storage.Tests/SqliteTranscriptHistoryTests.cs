@@ -173,7 +173,7 @@ public sealed class SqliteTranscriptHistoryTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; DROP TABLE corrections; ALTER TABLE records DROP COLUMN kind; PRAGMA user_version = 4;";
+            command.CommandText = "DROP TABLE voice_samples; DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; DROP TABLE corrections; ALTER TABLE records DROP COLUMN kind; PRAGMA user_version = 4;";
             command.ExecuteNonQuery();
         }
 
@@ -302,7 +302,7 @@ public sealed class SqliteTranscriptHistoryTests : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; PRAGMA user_version = 7;";
+            command.CommandText = "DROP TABLE voice_samples; DROP TABLE speakers; ALTER TABLE segments DROP COLUMN speaker; PRAGMA user_version = 7;";
             command.ExecuteNonQuery();
         }
 

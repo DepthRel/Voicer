@@ -1,11 +1,15 @@
 using Voicer.Core.Enums;
 using Voicer.Core.History;
 using Voicer.Core.Playback;
+using Voicer.Core.Synthesis;
 using Voicer.Core.Transcripts;
 using Voicer.Localization;
+using Voicer.Media;
 using Voicer.UI.Services.Dialogs;
 using Voicer.UI.Services.Summaries;
+using Voicer.UI.Services.Voices;
 using Voicer.UI.ViewModels.Dialogs;
+using Voicer.UI.ViewModels.Items;
 
 namespace Voicer.UI.Services.History;
 
@@ -56,6 +60,16 @@ public sealed class RecordViewer : IRecordViewer
     private readonly TimeProvider _time;
 
     /// <summary>
+    /// The voice library a voice of a record is saved into as a sample, or <see langword="null"/>.
+    /// </summary>
+    private readonly IVoiceLibrary? _library;
+
+    /// <summary>
+    /// Takes the pieces of a voice out of the kept sound, or <see langword="null"/>.
+    /// </summary>
+    private readonly IVoiceSampleCutter? _cutter;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="RecordViewer"/> class.
     /// </summary>
     /// <param name="localizer">The localizer of the texts.</param>
@@ -65,6 +79,8 @@ public sealed class RecordViewer : IRecordViewer
     /// <param name="createPlayer">Creates the player of a sound file of a known length.</param>
     /// <param name="summaries">Writes and keeps the summaries.</param>
     /// <param name="time">The clock of the corrections.</param>
+    /// <param name="library">The voice library a voice is saved into as a sample, or <see langword="null"/>.</param>
+    /// <param name="cutter">Takes the pieces of a voice out of the kept sound, or <see langword="null"/>.</param>
     public RecordViewer(
         ILocalizer localizer,
         ITranscriptHistory history,
@@ -72,8 +88,12 @@ public sealed class RecordViewer : IRecordViewer
         TemporaryAudioFolder temporary,
         Func<string, TimeSpan, IAudioPlayer> createPlayer,
         IRecordSummaryService summaries,
-        TimeProvider time)
+        TimeProvider time,
+        IVoiceLibrary? library = null,
+        IVoiceSampleCutter? cutter = null)
     {
+        _library = library;
+        _cutter = cutter;
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
         _history = history ?? throw new ArgumentNullException(nameof(history));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
@@ -123,7 +143,27 @@ public sealed class RecordViewer : IRecordViewer
                 audioNote = _localizer.Format("Player.LoadFailed", _localizer.Describe(ex));
             }
 
-            await _dialogs.ShowRecordAsync(new RecordViewModel(_localizer, transcript, _writer, _dialogs, player, audioNote, summary, focus, corrector));
+            Func<SpeakerItemViewModel, SpeakerSampleViewModel>? createSample = player is not null && _library is { } library && _cutter is { } cutter
+                ? speaker => new SpeakerSampleViewModel(
+                    _localizer,
+                    library,
+                    cutter,
+                    _temporary,
+                    _createPlayer,
+                    file,
+                    SampleSegments.Choose(transcript.Segments, speaker.Number),
+                    speaker.SavedName,
+                    _localizer.Format("SpeakerSample.FromRecord", transcript.SourceName))
+                : null;
+            var record = new RecordViewModel(_localizer, transcript, _writer, _dialogs, player, audioNote, summary, focus, corrector, createSample);
+            try
+            {
+                await _dialogs.ShowRecordAsync(record);
+            }
+            finally
+            {
+                record.CloseSpeakerSample();
+            }
 
             return true;
         }

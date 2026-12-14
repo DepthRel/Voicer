@@ -32,6 +32,7 @@ using Voicer.Speech.Llama.Tools;
 using Voicer.Storage;
 using Voicer.UI.Controls;
 using Voicer.UI.Localization;
+using Voicer.UI.Services.Capture;
 using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Diagnostics;
 using Voicer.UI.Services.Dialogs;
@@ -42,6 +43,7 @@ using Voicer.UI.Services.Localization;
 using Voicer.UI.Services.Search;
 using Voicer.UI.Services.Summaries;
 using Voicer.UI.Services.Transcription;
+using Voicer.UI.Services.Voices;
 using Voicer.UI.Services.Worker;
 using Voicer.UI.ViewModels;
 using Voicer.UI.ViewModels.Dialogs;
@@ -225,10 +227,15 @@ public sealed class App : Application
         var runner = new TranscriptionRunner(new FfmpegAudioExtractor(ffmpeg), worker, paths.TempDirectory);
         var history = new SqliteTranscriptHistory(paths.DatabaseFile);
         var temporaryAudio = new TemporaryAudioFolder(Path.Combine(paths.TempDirectory, "Audio"));
+        var temporaryRecordings = new TemporaryRecordings(Path.Combine(paths.TempDirectory, "Recordings"));
+        var recordingGate = new RecordingGate();
+        var recordings = new RecordingStore(paths.RecordingsDirectory);
+        var mixdown = new RecordingMixdown(recordings, new FfmpegRecordingMixer(ffmpeg), Localizer);
         if (clearLeftovers)
         {
             runner.ClearLeftovers();
             temporaryAudio.ClearLeftovers();
+            temporaryRecordings.ClearLeftovers();
         }
 
         // A server left behind by a run that ended without stopping it is ended now; one of a running window stays.
@@ -239,6 +246,8 @@ public sealed class App : Application
         var decoder = new FfmpegPcmDecoder(ffmpeg);
         Func<string, TimeSpan, IAudioPlayer> createPlayer =
             (file, duration) => new AudioPlayer(file, duration, decoder, () => new OpenAlOutput());
+        var voiceLibrary = new VoiceLibrary(new SqliteVoiceSampleStore(paths.DatabaseFile), new FfmpegVoiceSampleEncoder(ffmpeg), temporaryAudio);
+        var samplePreview = new SamplePreview(voiceLibrary, createPlayer);
         var voiceStore = new VoiceModelStore(paths.ModelsDirectory);
         var llamaCpp = new LlamaCppLocator(paths.ToolsDirectory);
         var generationRunner = new GenerationRunner(
@@ -270,7 +279,9 @@ public sealed class App : Application
             temporaryAudio,
             createPlayer,
             summaries,
-            TimeProvider.System);
+            TimeProvider.System,
+            voiceLibrary,
+            new FfmpegVoiceSampleCutter(ffmpeg));
 
         var detector = new SpeechDetectorSource(store, new ModelInstaller(downloader, store));
         var speakerModels = new SpeakerModelSource(store, new ModelInstaller(downloader, store));
@@ -298,7 +309,19 @@ public sealed class App : Application
             speakerModels,
             new SpeakerPreferencesStore(preferences),
             new ResourceMeterViewModel(Localizer, new ResourceMeter(recognitionProcesses, _videoMemory, TimeProvider.System)),
-            main.ShowSettings);
+            main.ShowSettings,
+            recording: new SoundRecording(
+                () => new SoundRecorderViewModel(
+                    Localizer,
+                    new ProcessCaptureClient(WorkerLaunch.ForCurrentProcess()),
+                    recordings,
+                    mixdown,
+                    recordingGate,
+                    preferences,
+                    dialogs),
+                recordings,
+                mixdown,
+                clearLeftovers));
         var generation = new GenerationViewModel(
             Localizer,
             voiceStore,
@@ -310,6 +333,22 @@ public sealed class App : Application
             llamaCpp,
             new GenerationPreferencesStore(preferences),
             createPlayer,
+            voiceLibrary,
+            samplePreview,
+            () => new VoiceLibraryViewModel(
+                Localizer,
+                voiceLibrary,
+                samplePreview,
+                dialogs,
+                ffmpeg,
+                () => new SampleRecorderViewModel(
+                    Localizer,
+                    new ProcessCaptureClient(WorkerLaunch.ForCurrentProcess()),
+                    voiceLibrary,
+                    createPlayer,
+                    preferences,
+                    temporaryRecordings,
+                    recordingGate)),
             new ResourceMeterViewModel(Localizer, new ResourceMeter(generationProcesses, _videoMemory, TimeProvider.System)),
             main.ShowSettings);
         var serverSettings = new LanguageServerSettingsViewModel(Localizer, summaryPreferences, languageModels, searchSource);

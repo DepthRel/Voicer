@@ -9,7 +9,6 @@ using Voicer.Core.Search;
 using Voicer.UI.Controls;
 using Voicer.UI.Enums;
 using Voicer.UI.ViewModels.Dialogs;
-using Voicer.UI.ViewModels.Items;
 
 namespace Voicer.UI.Views.Dialogs;
 
@@ -396,19 +395,6 @@ public partial class RecordWindow : Window
         if (_view?.IsEditing == true)
         {
             _view.CancelCorrectionCommand.Execute(null);
-        }
-    }
-
-    /// <summary>
-    /// Keeps the name typed for a voice when its field is left.
-    /// </summary>
-    /// <param name="sender">The field of the name.</param>
-    /// <param name="e">The event arguments.</param>
-    private void OnSpeakerLostFocus(object? sender, FocusChangedEventArgs e)
-    {
-        if (sender is TextBox { DataContext: SpeakerItemViewModel speaker })
-        {
-            speaker.CommitCommand.Execute(null);
         }
     }
 

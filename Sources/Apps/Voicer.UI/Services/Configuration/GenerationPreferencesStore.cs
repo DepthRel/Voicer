@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Voicer.UI.Services.Configuration;
 
 /// <summary>
@@ -21,9 +23,15 @@ public sealed class GenerationPreferencesStore : IGenerationPreferencesStore
     private const string VOICE = "generation.voice";
 
     /// <summary>
-    /// The setting of the sample of the voice.
+    /// The setting of the sample of the voice library, by its identifier.
     /// </summary>
-    private const string SAMPLE = "generation.sample";
+    private const string SAMPLE_ID = "generation.sample-id";
+
+    /// <summary>
+    /// The setting of the file with a sample, as a version before the voice library remembered it; written empty once
+    /// the file is brought into the library.
+    /// </summary>
+    private const string LEGACY_SAMPLE = "generation.sample";
 
     /// <summary>
     /// The settings of the user.
@@ -46,7 +54,8 @@ public sealed class GenerationPreferencesStore : IGenerationPreferencesStore
             Read(MODEL),
             Read(LANGUAGE),
             Read(VOICE),
-            Read(SAMPLE));
+            long.TryParse(Read(SAMPLE_ID), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null,
+            Read(LEGACY_SAMPLE));
     }
 
     /// <inheritdoc />
@@ -57,7 +66,8 @@ public sealed class GenerationPreferencesStore : IGenerationPreferencesStore
         _settings.Set(MODEL, preferences.ModelId ?? string.Empty);
         _settings.Set(LANGUAGE, preferences.Language ?? string.Empty);
         _settings.Set(VOICE, preferences.Voice ?? string.Empty);
-        _settings.Set(SAMPLE, preferences.SamplePath ?? string.Empty);
+        _settings.Set(SAMPLE_ID, preferences.SampleId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
+        _settings.Set(LEGACY_SAMPLE, preferences.LegacySamplePath ?? string.Empty);
     }
 
     /// <summary>

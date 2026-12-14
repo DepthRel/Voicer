@@ -13,9 +13,9 @@ Benutzers. Die Tabs sind Transkription, Sprachausgabe, Verlauf und Einstellungen
 | `Sources/Core/Voicer.Core` | die Datenordner (`AppPaths`), den Modellkatalog und seinen Speicher, Rechengeräte, Transkripte und ihren Markdown-Export, den Verlauf der Erkennungen (`ITranscriptHistory`), Medienformate, das Protokoll des Workers |
 | `Sources/Infrastructure/Voicer.Downloads` | Downloads über HTTPS, die nach einer Unterbrechung fortgesetzt und nach Größe und SHA-256 geprüft werden; der Installer der Modelle; das Lesen der neuesten Version von der Projektseite (`ReleaseFeed`) |
 | `Sources/Infrastructure/Voicer.Media` | FFmpeg: finden, den festgelegten Build unter Windows installieren, den Ton jeder Datei als WAV 16 kHz mono extrahieren, ihn für den Verlauf nach Opus komprimieren, einen gespeicherten Ton für den Player dekodieren |
-| `Sources/Infrastructure/Voicer.Storage` | die Datenbank des Datenordners (SQLite, `Data/voicer.db`): der Verlauf der Erkennungen und ihr Ton |
+| `Sources/Infrastructure/Voicer.Storage` | die Datenbank des Datenordners (SQLite, `Data/voicer.db`): der Verlauf der Erkennungen und ihr Ton, die Stimmenbibliothek |
 | `Sources/Infrastructure/Voicer.LanguageModels` | der Client für Server von Sprachmodellen mit OpenAI-kompatibler API (LM Studio, Ollama, llama.cpp, Jan): die Liste der Modelle, gestreamte Antworten |
-| `Sources/Infrastructure/Voicer.Audio` | der Player eines gespeicherten Tons: `AudioPlayer` über dem FFmpeg-Decoder und dem Tongerät (OpenAL Soft) |
+| `Sources/Infrastructure/Voicer.Audio` | der Player eines gespeicherten Tons: `AudioPlayer` über dem FFmpeg-Decoder und dem Tongerät (OpenAL Soft); die Aufnahme: `CaptureHost`, `CaptureSession`, `OpenAlMicrophones` |
 | `Sources/Infrastructure/Voicer.Diagnostics` | was ein Prozess dem Computer abverlangt, über das hinaus, was .NET sagt: den Speicher der Grafikkarte aus den Leistungsindikatoren von Windows (pdh.dll) und den DRM-Statistiken von Linux |
 | `Sources/Speech/Voicer.Speech.Whisper` | Whisper über Whisper.net: die Liste der Geräte, die Erkennung, der Host des Workers |
 | `Sources/Speech/Voicer.Speech.Speakers` | die Unterscheidung der Sprecher mit sherpa-onnx (`SherpaSpeakerDetector`), auf dem Prozessor, im Worker-Prozess |
@@ -158,7 +158,8 @@ sie.
 Ein Fragment behält seine Stimme (`segments.speaker`, leer ohne Stimmen) und ein Eintrag die Namen seiner Stimmen
 (`speakers`, Schemaversion 8). Das Fenster eines Eintrags listet die Stimmen mit je einem Feld: ein neuer Name, auf eine
 Zeile von höchstens 60 Zeichen gebracht (`SpeakerNames`), wird mit Enter oder beim Verlassen des Feldes gespeichert,
-und der Text, der Export, die Zusammenfassung und der Anfang des Textes in der Liste zeigen ihn sofort.
+und der Text, der Export, die Zusammenfassung und der Anfang des Textes in der Liste zeigen ihn sofort; Escape stellt
+den gespeicherten Namen wieder her (`InlineEdit`).
 
 Nach einer Erkennung komprimiert `RecordKeeper` die erste Tonspur der Datei mit FFmpeg nach Opus (mono, 48 kHz,
 32 kbit/s, etwa 14 MB pro Stunde, `Data/Temp/Audio`) und legt sie in einer Transaktion mit dem Text ab: die Tabelle
@@ -313,7 +314,7 @@ Ein llama.cpp des Systems wird nicht genommen: Die Modelle brauchen die Version,
 ```
 Text
   └─ SpeechScript: eine Zeile ist ein Absatz, ein Absatz wird zwischen Sätzen in Stücke bis 250 Zeichen geschnitten
-       ├─ Probe (optional): FfmpegVoiceSampleExtractor ── erste 30 s, mono, 24 kHz WAV
+       ├─ Probe (optional): die Stimmenbibliothek ── FfmpegVoiceSampleExtractor ── erste 30 s, mono, 24 kHz WAV
        └─ für jedes Stück: LlamaTtsSynthesizer ── llama-tts -m … -mm … -p <Stück> --output part-N.wav
                      [--tts-lang] [--tts-voice] [--tts-speaker-file] [--device VulkanN | none]
   └─ WaveJoiner: die Samples unverändert kopiert, 250 ms Stille zwischen Sätzen, 650 ms zwischen Absätzen
@@ -329,8 +330,62 @@ Metal sein Gerät selbst.
 
 Das Ergebnis spielt auf der Seite (der Player des Verlaufs) und wird als WAV gespeichert, wo der Benutzer will; es geht
 wie eine Erkennung in den Verlauf, sein Ton nach Opus komprimiert, als Sprachausgabe gekennzeichnet. Modell, Sprache,
-Stimme und Probe der letzten Sprachausgabe werden gemerkt (`generation.*` in `Data/settings.json`), sodass eine Reihe
-von Aufnahmen eine Stimme behält.
+Stimme und Probe der letzten Sprachausgabe werden gemerkt (`generation.*` in `Data/settings.json`; die Probe mit ihrer
+Nummer in der Bibliothek, `generation.sample-id`), sodass eine Reihe von Aufnahmen eine Stimme behält.
+
+Die Proben liegen in der Stimmenbibliothek, einer Tabelle derselben Datenbank (`voice_samples`, Schemaversion 9,
+`SqliteVoiceSampleStore`): ein Name und eine Beschreibung von je einer Zeile (höchstens 60 und 120 Zeichen,
+`VoiceSampleText`), die Herkunft der Probe, ihre Länge und Zeit und ihr Ton als FLAC (die ersten 30 Sekunden einer
+Datei, mono, 48 kHz, `FfmpegVoiceSampleEncoder`), mit `SqliteBlob` hinein- und herausgestreamt und beim Löschen
+überschrieben. Das Fenster der Bibliothek fügt eine Probe aus einer beliebigen Audio- oder Videodatei hinzu, spielt sie
+ab (`SamplePreview`), bearbeitet Name und Beschreibung direkt in der Zeile (Enter oder das Verlassen des Feldes
+speichert, Escape stellt wieder her) und löscht sie nach einer Bestätigung; die Bibliothek bewahrt eine eigene Kopie auf,
+sodass eine verschobene oder gelöschte Datei die Probe nicht mitnimmt. Für eine Sprachausgabe schreibt `VoiceLibrary`
+die gewählte Probe nach `Data/Temp/Audio`, `FfmpegVoiceSampleExtractor` bereitet sie wie bisher vor, danach wird die
+Datei entfernt. Ein Probenpfad, den eine Version vor der Bibliothek gemerkt hat (`generation.sample`), wird einmal in die
+Bibliothek übernommen; ein Pfad, dessen Datei fehlt, wird vergessen.
+
+Eine Probe lässt sich im Fenster der Bibliothek auch mit einem Mikrofon aufnehmen. Den Ton nimmt der Aufnahmeprozess
+auf: dasselbe Programm, mit `--capture --parent <pid>` gestartet (`CaptureHost`), ohne Shell, wie der Worker, sodass ein
+nativer Fehler einer Audioschnittstelle diesen Prozess beendet, nicht das Fenster. Das Fenster schreibt Befehle in seine
+Standardeingabe und liest Ereignisse aus seiner Standardausgabe, ein JSON-Objekt pro Zeile (`CaptureProtocol`): die
+Quellen auflisten, eine öffnen oder schließen (ihr Pegel wird zehnmal pro Sekunde gemeldet), eine Aufnahme in einem
+Ordner beginnen, pausieren, fortsetzen, beenden. Während der Aufnahme schreibt `CaptureSession` jede offene Quelle in
+eine eigene WAV-Spur (mono, 48 kHz, 16 Bit, `WaveTrackWriter`) mit dem Zeitpunkt der Aufnahme, an dem sie begann, Pausen
+nicht mitgezählt (`RecordingTimeline`); der Kopf einer Spur wird nach jedem Stück aktualisiert, sodass eine Spur lesbar
+bleibt, wenn der Prozess abrupt endet. Die Mikrofone liefern die Aufnahmegeräte von OpenAL Soft (`OpenAlMicrophones`),
+das Standardmikrofon zuerst. Der Prozess endet und schließt dabei seine Spuren, wenn seine Eingabe geschlossen wird oder
+die Anwendung endet. Der Bereich der Bibliothek nimmt bis zu 30 Sekunden in `Data/Temp/Recordings` auf, meldet, wenn
+das Mikrofon still bleibt (ein Mikrofon, das das Betriebssystem den Anwendungen nicht freigibt, liefert Stille), merkt
+sich das Mikrofon (`capture.microphone`) und speichert die Aufnahme wie eine Datei über `FfmpegVoiceSampleEncoder`.
+
+Der Tab Transkription nimmt Ton über denselben Prozess auf. Sein Bereich listet die Mikrofone und die Anwendungen, die
+Ton abspielen, jeweils mit Häkchen und Pegel; die Liste wird alle zwei Sekunden neu angefragt, sodass eine Anwendung,
+die zu spielen beginnt, erscheint und eine angehakte, die zurückkommt, wieder geöffnet wird. Während der Aufnahme fügt
+das Anhaken einer Quelle ab diesem Moment eine Spur hinzu, das Abhaken schließt ihre Spur. Eine Spur, die eine Weile keine
+Samples bekommt (eine stille Anwendung), wird mit Stille gefüllt und hält so die Zeit der Aufnahme ein. Die Spuren und
+ihr Manifest (`manifest.json`, `RecordingStore`) liegen in `Data/Recordings/<Zeit>-<ID>`; nach dem Beenden gleicht FFmpeg
+jede Spur im Pegel an (`dynaudnorm`), setzt sie an ihren Zeitpunkt (`adelay`) und summiert sie (`amix … normalize=0`) zu
+einer FLAC-Datei, benannt nach dem Beginn der Aufnahme (`FfmpegRecordingMixer`, `RecordingMixdown`), die zur Quelle des
+Tabs wird. Die Aufnahme bleibt, bis ihr Eintrag mit Ton in den Verlauf gelangt (dann wird das Manifest markiert); eine
+Quelle, die eine Aufnahme ist und noch nicht im Verlauf steht, fragt nach, bevor eine andere Quelle sie ersetzt. Das
+erste Fenster über dem Datenordner bietet an, eine unvollendete Aufnahme wiederherzustellen (es mischt die Spuren, die ein
+Fehler hinterließ; eine abgebrochene Spur erhält die Länge, die ihre WAV-Datei hält). Im Fenster läuft immer nur eine
+Aufnahme (`RecordingGate`); eine Aufnahme über einer Minute wird nur nach einer Rückfrage verworfen.
+
+Den Ton einer einzelnen Anwendung nimmt unter Windows 10 2004 und neuer das Loopback eines Prozesses auf (WASAPI,
+`ActivateAudioInterfaceAsync` mit `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`, `WasapiApplications`): Anwendungen
+sind die Prozesse mit einer Audiositzung eines aktiven Ausgabegeräts, jeweils der Anwendung zugerechnet, die sie startete
+(`ApplicationGrouping`: das WebView2 von Teams zählt als Teams), und am Namen ihres Programms erkannt, der gemerkt wird
+(`capture.sources`). Unter Linux listet `pactl -f json list sink-inputs` die Streams, die Anwendungen abspielen, und
+`parec --monitor-stream` nimmt den Stream der gewählten auf, beide ohne Shell gestartet (`PulseApplications`); endet ihr
+Stream, wird dem nächsten Stream derselben Anwendung gefolgt. Unter macOS und älterem Windows werden nur die Mikrofone
+angeboten. Eine Anwendung in einem Browser lässt sich vom übrigen Browser nicht trennen.
+
+Eine Stimme eines Eintrags mit gespeichertem Ton wird im Fenster des Eintrags zu einer Probe der Stimmenbibliothek: ihre
+Fragmente werden, die längsten zuerst, keines unter einer Sekunde, bis zu 30 Sekunden gewählt (`SampleSegments`), aus dem
+gespeicherten Ton geschnitten und von FFmpeg aneinandergefügt (`FfmpegVoiceSampleCutter`), angehört, benannt (der Name
+der Stimme wird vorgeschlagen) und als Probe aus dem Verlauf gespeichert.
 
 ## Datenordner
 

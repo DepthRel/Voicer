@@ -60,6 +60,26 @@ internal static partial class OpenAlNative
     internal const int AL_NO_ERROR = 0;
 
     /// <summary>
+    /// The names of the capture devices, each ended by a zero, the list by a second zero.
+    /// </summary>
+    internal const int ALC_CAPTURE_DEVICE_SPECIFIER = 0x310;
+
+    /// <summary>
+    /// The name of the default capture device.
+    /// </summary>
+    internal const int ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER = 0x311;
+
+    /// <summary>
+    /// How many captured samples wait to be taken.
+    /// </summary>
+    internal const int ALC_CAPTURE_SAMPLES = 0x312;
+
+    /// <summary>
+    /// Whether a device is still connected (the <c>ALC_EXT_disconnect</c> extension of OpenAL Soft).
+    /// </summary>
+    internal const int ALC_CONNECTED = 0x313;
+
+    /// <summary>
     /// Initializes static members of the <see cref="OpenAlNative"/> class: the resolver of the library is installed
     /// before the first function is called.
     /// </summary>
@@ -223,6 +243,67 @@ internal static partial class OpenAlNative
     /// <param name="value">The value.</param>
     [LibraryImport(LIBRARY, EntryPoint = "alSourcef")]
     internal static partial void Sourcef(uint source, int parameter, float value);
+
+    /// <summary>
+    /// Reads a text of the library or of a device.
+    /// </summary>
+    /// <param name="device">The device; zero for the library.</param>
+    /// <param name="parameter">The text asked for.</param>
+    /// <returns>The text, owned by the library, or zero.</returns>
+    [LibraryImport(LIBRARY, EntryPoint = "alcGetString")]
+    internal static partial IntPtr GetString(IntPtr device, int parameter);
+
+    /// <summary>
+    /// Reads integer properties of a device.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <param name="parameter">The property.</param>
+    /// <param name="size">How many values fit.</param>
+    /// <param name="value">Receives the value.</param>
+    [LibraryImport(LIBRARY, EntryPoint = "alcGetIntegerv")]
+    internal static partial void GetIntegerv(IntPtr device, int parameter, int size, out int value);
+
+    /// <summary>
+    /// Opens a capture device.
+    /// </summary>
+    /// <param name="name">The name of the device, in UTF-8.</param>
+    /// <param name="frequency">The sample rate.</param>
+    /// <param name="format">The format of the samples.</param>
+    /// <param name="bufferSize">How many samples the device keeps until they are taken.</param>
+    /// <returns>The device, or zero.</returns>
+    [LibraryImport(LIBRARY, EntryPoint = "alcCaptureOpenDevice", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial IntPtr CaptureOpenDevice(string name, uint frequency, int format, int bufferSize);
+
+    /// <summary>
+    /// Closes a capture device.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <returns>Non-zero when it is closed.</returns>
+    [LibraryImport(LIBRARY, EntryPoint = "alcCaptureCloseDevice")]
+    internal static partial byte CaptureCloseDevice(IntPtr device);
+
+    /// <summary>
+    /// Starts capturing.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    [LibraryImport(LIBRARY, EntryPoint = "alcCaptureStart")]
+    internal static partial void CaptureStart(IntPtr device);
+
+    /// <summary>
+    /// Stops capturing.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    [LibraryImport(LIBRARY, EntryPoint = "alcCaptureStop")]
+    internal static partial void CaptureStop(IntPtr device);
+
+    /// <summary>
+    /// Takes captured samples.
+    /// </summary>
+    /// <param name="device">The device.</param>
+    /// <param name="buffer">The first byte that receives them.</param>
+    /// <param name="samples">How many samples; no more than wait.</param>
+    [LibraryImport(LIBRARY, EntryPoint = "alcCaptureSamples")]
+    internal static unsafe partial void CaptureSamples(IntPtr device, void* buffer, int samples);
 
     /// <summary>
     /// Finds the OpenAL library: the one of the package first, then the one of the system.

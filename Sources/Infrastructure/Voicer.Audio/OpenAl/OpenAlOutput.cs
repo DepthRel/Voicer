@@ -5,7 +5,9 @@ namespace Voicer.Audio.OpenAl;
 
 /// <summary>
 /// <see cref="IAudioOutput"/> on the default sound device through OpenAL Soft: one source that plays a queue of a few
-/// buffers, refilled as they are played.
+/// buffers, refilled as they are played. The current context of OpenAL is one for the whole process, and several players
+/// (the record, the sample of a voice) live side by side on threads of their own: every call makes the context of its
+/// output current under one lock first.
 /// </summary>
 public sealed class OpenAlOutput : IAudioOutput
 {
@@ -13,6 +15,11 @@ public sealed class OpenAlOutput : IAudioOutput
     /// How many buffers are in the queue at most: with 100 ms each, the sound is ahead of the decoder by at most 0.4 s.
     /// </summary>
     private const int BUFFER_COUNT = 4;
+
+    /// <summary>
+    /// Guards the current context of OpenAL, which every output of the process shares.
+    /// </summary>
+    private static readonly Lock _contextGate = new();
 
     /// <summary>
     /// The device.
@@ -68,15 +75,18 @@ public sealed class OpenAlOutput : IAudioOutput
         }
 
         _context = OpenAlNative.CreateContext(_device, IntPtr.Zero);
-        if (_context == IntPtr.Zero || OpenAlNative.MakeContextCurrent(_context) == 0)
+        using (_contextGate.EnterScope())
         {
-            Release();
-            throw LocalizedError.Create(m => new InvalidOperationException(m), "Player.NoDevice");
-        }
+            if (_context == IntPtr.Zero || OpenAlNative.MakeContextCurrent(_context) == 0)
+            {
+                Release();
+                throw LocalizedError.Create(m => new InvalidOperationException(m), "Player.NoDevice");
+            }
 
-        OpenAlNative.GenSources(1, out _source);
-        OpenAlNative.GenBuffers(BUFFER_COUNT, _buffers);
-        Check("creating the source and buffers");
+            OpenAlNative.GenSources(1, out _source);
+            OpenAlNative.GenBuffers(BUFFER_COUNT, _buffers);
+            Check("creating the source and buffers");
+        }
 
         foreach (var buffer in _buffers)
         {
@@ -89,6 +99,7 @@ public sealed class OpenAlOutput : IAudioOutput
     {
         get
         {
+            using var scope = Bind();
             Reclaim();
 
             return _free.Count;
@@ -100,6 +111,7 @@ public sealed class OpenAlOutput : IAudioOutput
     {
         get
         {
+            using var scope = Bind();
             Reclaim();
             OpenAlNative.GetSourcei(_source, OpenAlNative.AL_SAMPLE_OFFSET, out var offset);
 
@@ -112,6 +124,7 @@ public sealed class OpenAlOutput : IAudioOutput
     {
         get
         {
+            using var scope = Bind();
             Reclaim();
 
             return _queued.Count == 0;
@@ -121,7 +134,11 @@ public sealed class OpenAlOutput : IAudioOutput
     /// <inheritdoc />
     public float Volume
     {
-        set => OpenAlNative.Sourcef(_source, OpenAlNative.AL_GAIN, Math.Clamp(value, 0f, 1f));
+        set
+        {
+            using var scope = Bind();
+            OpenAlNative.Sourcef(_source, OpenAlNative.AL_GAIN, Math.Clamp(value, 0f, 1f));
+        }
     }
 
     /// <inheritdoc />
@@ -133,6 +150,7 @@ public sealed class OpenAlOutput : IAudioOutput
             return;
         }
 
+        using var scope = Bind();
         // A source that ran dry has stopped, and a stopped source counts every queued buffer as played: what it played is
         // taken back, then it is rewound, so the new buffer waits to be played.
         OpenAlNative.GetSourcei(_source, OpenAlNative.AL_SOURCE_STATE, out var state);
@@ -161,6 +179,7 @@ public sealed class OpenAlOutput : IAudioOutput
     /// <inheritdoc />
     public void Play()
     {
+        using var scope = Bind();
         // The played buffers are taken back first: a stopped source told to play would play them all over again.
         Reclaim();
         OpenAlNative.GetSourcei(_source, OpenAlNative.AL_SOURCE_STATE, out var state);
@@ -173,6 +192,7 @@ public sealed class OpenAlOutput : IAudioOutput
     /// <inheritdoc />
     public void Stop()
     {
+        using var scope = Bind();
         // A stopped source counts every queued buffer as played: all of them come back.
         OpenAlNative.SourceStop(_source);
         Reclaim();
@@ -197,11 +217,24 @@ public sealed class OpenAlOutput : IAudioOutput
         }
 
         _disposed = true;
+        using var scope = Bind();
         OpenAlNative.SourceStop(_source);
         OpenAlNative.Sourcei(_source, OpenAlNative.AL_BUFFER, 0);
         OpenAlNative.DeleteSources(1, in _source);
         OpenAlNative.DeleteBuffers(BUFFER_COUNT, _buffers);
         Release();
+    }
+
+    /// <summary>
+    /// Takes the lock of the current context and makes the context of this output current, for the calls that follow.
+    /// </summary>
+    /// <returns>The lock, held until the scope is disposed.</returns>
+    private Lock.Scope Bind()
+    {
+        var scope = _contextGate.EnterScope();
+        OpenAlNative.MakeContextCurrent(_context);
+
+        return scope;
     }
 
     /// <summary>

@@ -1,11 +1,13 @@
 using Avalonia;
+using Voicer.Audio.Capture;
 using Voicer.Core.Protocol;
 using Voicer.Speech.Whisper.Worker;
 
 namespace Voicer.UI;
 
 /// <summary>
-/// Entry point of Voicer: the window, or the worker process that runs the speech engine.
+/// Entry point of Voicer: the window, the worker process that runs the speech engine, or the capture process that
+/// records sound.
 /// </summary>
 public static class Program
 {
@@ -14,7 +16,8 @@ public static class Program
     /// worker of an application that is already running and opens no window.
     /// </summary>
     /// <param name="args">
-    /// Command-line arguments: <c>--data &lt;folder&gt;</c> names the data folder; <c>--worker …</c> starts the worker.
+    /// Command-line arguments: <c>--data &lt;folder&gt;</c> names the data folder; <c>--worker …</c> starts the worker;
+    /// <c>--capture …</c> starts the capture process.
     /// </param>
     /// <returns>The exit code.</returns>
     [STAThread]
@@ -23,6 +26,11 @@ public static class Program
         if (args.Length > 0 && args[0] == WorkerProtocol.WORKER_SWITCH)
         {
             return WorkerHost.RunConsoleAsync(args[1..]).GetAwaiter().GetResult();
+        }
+
+        if (args.Length > 0 && args[0] == CaptureProtocol.CAPTURE_SWITCH)
+        {
+            return CaptureHost.RunConsoleAsync(args[1..]).GetAwaiter().GetResult();
         }
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

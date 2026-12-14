@@ -41,6 +41,13 @@ public interface IDialogService
     Task ShowModelsAsync(ModelCatalogViewModel catalog);
 
     /// <summary>
+    /// Shows the window of the voice library, with its samples.
+    /// </summary>
+    /// <param name="library">The view model of the window, its samples already listed; the caller disposes it.</param>
+    /// <returns>A task that completes when the window is closed.</returns>
+    Task ShowVoiceLibraryAsync(VoiceLibraryViewModel library);
+
+    /// <summary>
     /// Asks the user to confirm an action that cannot be undone.
     /// </summary>
     /// <param name="question">What is asked.</param>

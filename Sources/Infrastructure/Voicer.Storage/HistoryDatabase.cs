@@ -17,7 +17,7 @@ internal sealed class HistoryDatabase
     /// <summary>
     /// The version of the schema this build writes; it is kept in <c>PRAGMA user_version</c>.
     /// </summary>
-    internal const int SCHEMA_VERSION = 8;
+    internal const int SCHEMA_VERSION = 9;
 
     /// <summary>
     /// The schema of version 1: the records of the history and the fragments of their texts.
@@ -173,6 +173,24 @@ internal sealed class HistoryDatabase
             PRIMARY KEY (record_id, number)
         ) WITHOUT ROWID;
         PRAGMA user_version = 8;
+        """;
+
+    /// <summary>
+    /// The schema of version 9: the voice library, samples of voices with their sound (FLAC), numbered without reuse.
+    /// </summary>
+    private const string SCHEMA_V9 = """
+        CREATE TABLE voice_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            origin INTEGER NOT NULL,
+            format TEXT NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            created_at_ms INTEGER NOT NULL,
+            utc_offset_min INTEGER NOT NULL,
+            data BLOB NOT NULL
+        );
+        PRAGMA user_version = 9;
         """;
 
     /// <summary>
@@ -365,6 +383,11 @@ internal sealed class HistoryDatabase
             if (version < 8)
             {
                 Upgrade(connection, SCHEMA_V8);
+            }
+
+            if (version < 9)
+            {
+                Upgrade(connection, SCHEMA_V9);
             }
 
             _schemaReady = true;

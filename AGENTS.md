@@ -28,6 +28,8 @@ You are a senior software engineer. You design reliable, maintainable, secure an
   external programs (FFmpeg, the worker) start without a shell, with an argument list.
 - The speech engine runs only in the worker process (the same program started with `--worker`): a native failure of a
   video driver must end the worker, never the window.
+- Sound is recorded only in the capture process (the same program started with `--capture`, without a shell): a
+  native failure of an audio interface must end that process, never the window, and the tracks it wrote stay readable.
 - Text to speech runs only in `llama-tts` of the pinned llama.cpp build, a process of its own per piece of text,
   started without a shell: the model leaves memory with the process, and a native failure ends that process only.
 - The models of Voicer for the search by meaning (embeddings) and for the summaries and answers (a light chat model)
@@ -107,7 +109,8 @@ Sources/
                    localization (Voicer.Localization)
   Infrastructure/  downloads checked by SHA-256 (Voicer.Downloads), FFmpeg: finding, installing, extracting the sound
                    (Voicer.Media), the SQLite database of the history
-                   (Voicer.Storage), the player of the kept sound (Voicer.Audio), the client of servers of
+                   (Voicer.Storage), the player of the kept sound and the capture process that records sound
+                   (Voicer.Audio), the client of servers of
                    language models for summaries (Voicer.LanguageModels), the memory of the video card a process
                    holds (Voicer.Diagnostics)
   Speech/          speech engines: Whisper through Whisper.net, the device list and the worker host
@@ -126,10 +129,11 @@ A new project is added to `Voicer.slnx` in the solution folder that repeats its 
 Everything the application keeps lives in one data folder, `Data`, inside the folder of the application: downloaded
 models in `Data/Models/<model id>` (a Whisper model in the folder of its family, `Data/Models/<family>`, with its
 quantizations side by side), tools in `Data/Tools` (FFmpeg on Windows, llama.cpp), temporary sound in `Data/Temp`, the
-settings in `Data/settings.json`, the history of the recognitions and generations in the SQLite database
-`Data/voicer.db`. The first window over the folder holds `Data/voicer.lock`; only it clears `Data/Temp` of what
-earlier runs left. A package marks its root with `voicer.portable`; a folder the user cannot write to
-(a system-wide installation) sends the data to the profile; `--data <folder>` names it explicitly
+recordings of the Transcription tab in `Data/Recordings` (until they enter the history), the settings in
+`Data/settings.json`, the history of the recognitions and generations in the SQLite database `Data/voicer.db`. The
+first window over the folder holds `Data/voicer.lock`; only it clears `Data/Temp` of what earlier runs left and offers
+to restore a recording left in `Data/Recordings`. A package marks its root with `voicer.portable`; a folder the user
+cannot write to (a system-wide installation) sends the data to the profile; `--data <folder>` names it explicitly
 (`Voicer.Core/Paths/AppPaths.cs`).
 
 ## Localization

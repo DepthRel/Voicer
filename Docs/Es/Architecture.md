@@ -13,9 +13,9 @@ pestañas son Transcripción, Generación, Historial y Ajustes.
 | `Sources/Core/Voicer.Core` | las carpetas de datos (`AppPaths`), el catálogo de modelos y su almacén, los dispositivos de cálculo, las transcripciones y su exportación a Markdown, el historial de reconocimientos (`ITranscriptHistory`), los formatos multimedia, el protocolo del proceso de trabajo |
 | `Sources/Infrastructure/Voicer.Downloads` | descargas por HTTPS que se reanudan tras un corte y se comprueban por tamaño y SHA-256; el instalador de modelos; la lectura de la última versión desde la página del proyecto (`ReleaseFeed`) |
 | `Sources/Infrastructure/Voicer.Media` | FFmpeg: encontrarlo, instalar la compilación fijada en Windows, extraer el sonido de cualquier archivo como WAV de 16 kHz mono, comprimirlo a Opus para el historial, decodificar un sonido guardado para el reproductor |
-| `Sources/Infrastructure/Voicer.Storage` | la base de datos de la carpeta de datos (SQLite, `Data/voicer.db`): el historial de reconocimientos y su sonido |
+| `Sources/Infrastructure/Voicer.Storage` | la base de datos de la carpeta de datos (SQLite, `Data/voicer.db`): el historial de reconocimientos y su sonido, la biblioteca de voces |
 | `Sources/Infrastructure/Voicer.LanguageModels` | el cliente de servidores de modelos de lenguaje con la API compatible con OpenAI (LM Studio, Ollama, llama.cpp, Jan): la lista de modelos, las respuestas en streaming |
-| `Sources/Infrastructure/Voicer.Audio` | el reproductor de un sonido guardado: `AudioPlayer` sobre el decodificador de FFmpeg y el dispositivo de sonido (OpenAL Soft) |
+| `Sources/Infrastructure/Voicer.Audio` | el reproductor de un sonido guardado: `AudioPlayer` sobre el decodificador de FFmpeg y el dispositivo de sonido (OpenAL Soft); la grabación: `CaptureHost`, `CaptureSession`, `OpenAlMicrophones` |
 | `Sources/Infrastructure/Voicer.Diagnostics` | lo que un proceso toma del ordenador más allá de lo que dice .NET: la memoria de la tarjeta gráfica, de los contadores de Windows (pdh.dll) y de las estadísticas DRM de Linux |
 | `Sources/Speech/Voicer.Speech.Whisper` | Whisper a través de Whisper.net: la lista de dispositivos, el reconocimiento, el host del proceso de trabajo |
 | `Sources/Speech/Voicer.Speech.Speakers` | la distinción de los hablantes con sherpa-onnx (`SherpaSpeakerDetector`), en el procesador, en el proceso de trabajo |
@@ -152,7 +152,8 @@ archivo. El almacenamiento expresa sus fallos como `IOException` con un texto lo
 Un fragmento guarda su voz (`segments.speaker`, vacío sin voces) y un registro los nombres de sus voces (`speakers`,
 versión 8 del esquema). La ventana de un registro muestra las voces con un campo cada una: un nombre nuevo, reducido a
 una línea de 60 caracteres como máximo (`SpeakerNames`), se guarda con Intro o al salir del campo, y el texto, la
-exportación, el resumen y el principio del texto en la lista lo muestran enseguida.
+exportación, el resumen y el principio del texto en la lista lo muestran enseguida; Escape devuelve el nombre guardado
+(`InlineEdit`).
 
 Tras un reconocimiento, `RecordKeeper` comprime la primera pista de sonido del archivo con FFmpeg a Opus (mono, 48 kHz,
 32 kbit/s, unos 14 MB por hora, `Data/Temp/Audio`) y la guarda con el texto en una sola transacción: la tabla `audio`
@@ -301,7 +302,7 @@ No se usa un llama.cpp del sistema: los modelos necesitan la versión con la que
 ```
 texto
   └─ SpeechScript: una línea es un párrafo, un párrafo se corta entre frases en piezas de hasta 250 caracteres
-       ├─ muestra (opcional): FfmpegVoiceSampleExtractor ── primeros 30 s, mono, WAV de 24 kHz
+       ├─ muestra (opcional): la biblioteca de voces ── FfmpegVoiceSampleExtractor ── primeros 30 s, mono, WAV de 24 kHz
        └─ para cada pieza: LlamaTtsSynthesizer ── llama-tts -m … -mm … -p <pieza> --output part-N.wav
                      [--tts-lang] [--tts-voice] [--tts-speaker-file] [--device VulkanN | none]
   └─ WaveJoiner: las muestras copiadas tal cual, 250 ms de silencio entre frases, 650 ms entre párrafos
@@ -317,8 +318,62 @@ por sí mismo.
 
 El resultado se reproduce en la página (el reproductor del historial) y se guarda como WAV donde el usuario elija; va
 al historial como un reconocimiento, con su sonido comprimido a Opus, marcado como generación. El modelo, el idioma,
-la voz y la muestra de la última generación se recuerdan (`generation.*` en `Data/settings.json`), así que una serie de
-grabaciones mantiene una misma voz.
+la voz y la muestra de la última generación se recuerdan (`generation.*` en `Data/settings.json`; la muestra por su
+número en la biblioteca, `generation.sample-id`), así que una serie de grabaciones mantiene una misma voz.
+
+Las muestras viven en la biblioteca de voces, una tabla de la misma base de datos (`voice_samples`, versión 9 del
+esquema, `SqliteVoiceSampleStore`): un nombre y una descripción de una línea cada uno (60 y 120 caracteres como máximo,
+`VoiceSampleText`), de dónde viene la muestra, su duración y su hora, y su sonido en FLAC (los primeros 30 segundos de
+un archivo, mono, 48 kHz, `FfmpegVoiceSampleEncoder`), que entra y sale con `SqliteBlob` y se sobrescribe al borrarse.
+La ventana de la biblioteca añade una muestra desde cualquier archivo de audio o vídeo, la reproduce (`SamplePreview`),
+edita su nombre y su descripción en la propia fila (Intro o salir del campo guarda, Escape devuelve lo guardado) y la
+elimina tras una confirmación; la biblioteca guarda su propia copia, así que un archivo movido o borrado no se lleva la
+muestra. Para una generación, `VoiceLibrary` escribe la muestra elegida en `Data/Temp/Audio`,
+`FfmpegVoiceSampleExtractor` la prepara como antes y el archivo se borra después. La ruta de una muestra recordada por
+una versión anterior a la biblioteca (`generation.sample`) se incorpora a la biblioteca una vez; una ruta cuyo archivo
+ya no existe se olvida.
+
+Una muestra también se puede grabar con un micrófono en la ventana de la biblioteca. El sonido lo toma el proceso de
+grabación: el mismo programa iniciado con `--capture --parent <pid>` (`CaptureHost`), sin shell, como el worker, de modo
+que un fallo nativo de una interfaz de audio termina ese proceso, no la ventana. La ventana escribe órdenes en su
+entrada estándar y lee eventos de su salida estándar, un objeto JSON por línea (`CaptureProtocol`): listar las fuentes,
+abrir o cerrar una (su nivel se informa diez veces por segundo), empezar una grabación en una carpeta, pausar, reanudar,
+detener. Mientras se graba, `CaptureSession` escribe cada fuente abierta en una pista WAV propia (mono, 48 kHz, 16 bits,
+`WaveTrackWriter`) con el momento de la grabación en que empezó, sin contar las pausas (`RecordingTimeline`); la cabecera
+de una pista se actualiza tras cada fragmento, así que la pista sigue siendo legible si el proceso termina de golpe. Los
+micrófonos vienen de los dispositivos de captura de OpenAL Soft (`OpenAlMicrophones`), primero el predeterminado. El
+proceso termina, cerrando sus pistas, cuando se cierra su entrada o termina la aplicación. El panel de la biblioteca
+graba hasta 30 segundos en `Data/Temp/Recordings`, avisa cuando el micrófono se queda en silencio (un micrófono que el
+sistema operativo no deja usar a las aplicaciones da silencio), recuerda el micrófono (`capture.microphone`) y guarda la
+grabación con `FfmpegVoiceSampleEncoder` como un archivo.
+
+La pestaña Transcripción graba sonido con el mismo proceso. Su panel lista los micrófonos y las aplicaciones que
+reproducen sonido, cada uno con una casilla y su nivel; la lista se vuelve a pedir cada dos segundos, así que una
+aplicación que empieza a sonar aparece y una marcada que vuelve se abre de nuevo. Durante la grabación, marcar una fuente
+añade una pista desde ese momento y desmarcarla cierra su pista. Una pista que no recibe muestras durante un rato (una
+aplicación en silencio) se rellena con silencio, de modo que respeta el tiempo de la grabación. Las pistas y su
+manifiesto (`manifest.json`, `RecordingStore`) viven en `Data/Recordings/<hora>-<id>`; tras Detener, FFmpeg nivela cada
+pista (`dynaudnorm`), la coloca en su momento (`adelay`) y las suma (`amix … normalize=0`) en un archivo FLAC con el nombre
+de la hora de inicio (`FfmpegRecordingMixer`, `RecordingMixdown`), que pasa a ser la fuente de la pestaña. La grabación
+se conserva hasta que su registro entra en el historial con su sonido (entonces se marca el manifiesto); una fuente que es
+una grabación aún no guardada en el historial pregunta antes de que otra fuente la reemplace. La primera ventana sobre la
+carpeta de datos ofrece restaurar una grabación sin terminar (mezcla las pistas que dejó un fallo; una pista cortada toma
+la duración que guarda su archivo WAV). En la ventana solo corre una grabación a la vez (`RecordingGate`); una grabación de
+más de un minuto solo se descarta tras una pregunta.
+
+El sonido de una sola aplicación se toma en Windows 10 2004 y posteriores con el loopback de un proceso (WASAPI,
+`ActivateAudioInterfaceAsync` con `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`, `WasapiApplications`): las
+aplicaciones son los procesos con una sesión de audio de un dispositivo de salida activo, cada uno atribuido a la
+aplicación que lo inició (`ApplicationGrouping`: el WebView2 de Teams cuenta como Teams), e identificadas por el nombre de
+su programa, que se recuerda (`capture.sources`). En Linux, `pactl -f json list sink-inputs` lista los flujos que
+reproducen las aplicaciones y `parec --monitor-stream` graba el flujo de la elegida, ambos iniciados sin shell
+(`PulseApplications`); cuando su flujo termina, se sigue el siguiente flujo de la misma aplicación. En macOS y en Windows
+antiguos solo se ofrecen los micrófonos. Una aplicación dentro de un navegador no se puede separar del resto del navegador.
+
+Una voz de un registro con sonido guardado se convierte en una muestra de la biblioteca de voces desde la ventana del
+registro: se toman sus fragmentos, los más largos primero, ninguno de menos de un segundo, hasta 30 segundos
+(`SampleSegments`), se cortan del sonido guardado y FFmpeg los une (`FfmpegVoiceSampleCutter`); se escucha, se nombra (se
+ofrece el nombre de la voz) y se guarda como muestra del historial.
 
 ## Carpeta de datos
 

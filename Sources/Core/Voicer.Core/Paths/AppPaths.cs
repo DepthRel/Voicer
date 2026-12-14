@@ -68,6 +68,12 @@ public sealed class AppPaths
     public string TempDirectory => Path.Combine(DataDirectory, "Temp");
 
     /// <summary>
+    /// Gets the folder of the recordings of the Transcription tab; a recording stays there until its record enters the
+    /// history.
+    /// </summary>
+    public string RecordingsDirectory => Path.Combine(DataDirectory, "Recordings");
+
+    /// <summary>
     /// Gets the file of the settings of the user.
     /// </summary>
     public string SettingsFile => Path.Combine(DataDirectory, "settings.json");

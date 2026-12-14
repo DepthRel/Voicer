@@ -1,4 +1,4 @@
-using System.Text;
+using Voicer.Core.Text;
 
 namespace Voicer.Core.Speakers;
 
@@ -20,33 +20,6 @@ public static class SpeakerNames
     /// <returns>The clean name, or <see langword="null"/> when nothing is left of it.</returns>
     public static string? Clean(string? name)
     {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return null;
-        }
-
-        var clean = new StringBuilder(name.Length);
-        var space = false;
-        foreach (var character in name)
-        {
-            if (char.IsWhiteSpace(character) || char.IsControl(character))
-            {
-                space = clean.Length > 0;
-
-                continue;
-            }
-
-            if (space)
-            {
-                clean.Append(' ');
-                space = false;
-            }
-
-            clean.Append(character);
-        }
-
-        var result = clean.Length > MAX_LENGTH ? clean.ToString(0, MAX_LENGTH).TrimEnd() : clean.ToString();
-
-        return result.Length == 0 ? null : result;
+        return OneLine.Clean(name, MAX_LENGTH);
     }
 }

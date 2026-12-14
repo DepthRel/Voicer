@@ -13,9 +13,9 @@ tabs are Transcription, Generation, History and Settings.
 | `Sources/Core/Voicer.Core` | the data folders (`AppPaths`), the catalog of models and their store, compute devices, transcripts and their Markdown export, the history of the recognitions (`ITranscriptHistory`), media formats, the protocol of the worker |
 | `Sources/Infrastructure/Voicer.Downloads` | downloads over HTTPS that resume after a break and are checked by size and SHA-256; the installer of models; the reading of the latest release from the project page (`ReleaseFeed`) |
 | `Sources/Infrastructure/Voicer.Media` | FFmpeg: finding it, installing the pinned build on Windows, extracting the sound of any file as 16 kHz mono WAV, compressing it to Opus for the history, decoding a kept sound for the player |
-| `Sources/Infrastructure/Voicer.Storage` | the database of the data folder (SQLite, `Data/voicer.db`): the history of the recognitions and their sound |
+| `Sources/Infrastructure/Voicer.Storage` | the database of the data folder (SQLite, `Data/voicer.db`): the history of the recognitions and their sound, the voice library |
 | `Sources/Infrastructure/Voicer.LanguageModels` | the client of servers of language models with the OpenAI-compatible API (LM Studio, Ollama, llama.cpp, Jan): the list of models, streamed answers |
-| `Sources/Infrastructure/Voicer.Audio` | the player of a kept sound: `AudioPlayer` over the FFmpeg decoder and the sound device (OpenAL Soft) |
+| `Sources/Infrastructure/Voicer.Audio` | the player of a kept sound: `AudioPlayer` over the FFmpeg decoder and the sound device (OpenAL Soft); the recording: `CaptureHost`, `CaptureSession`, `OpenAlMicrophones` |
 | `Sources/Infrastructure/Voicer.Diagnostics` | what a process takes from the computer beyond what .NET tells: the memory of the video card, from the counters of Windows (pdh.dll) and the DRM statistics of Linux |
 | `Sources/Speech/Voicer.Speech.Whisper` | Whisper through Whisper.net: the list of devices, the recognition, the worker host |
 | `Sources/Speech/Voicer.Speech.Speakers` | telling the speakers apart with sherpa-onnx (`SherpaSpeakerDetector`), on the processor, in the worker process |
@@ -148,7 +148,7 @@ text; the pages show them.
 A fragment keeps its voice (`segments.speaker`, empty without voices) and a record the names of its voices
 (`speakers`, schema version 8). The window of a record lists the voices with a field each: a new name, cleaned to one
 line of at most 60 characters (`SpeakerNames`), is kept on Enter or when the field is left, and the text, the export,
-the summary and the beginning of the text in the list show it at once.
+the summary and the beginning of the text in the list show it at once; Escape puts the kept name back (`InlineEdit`).
 
 After a recognition `RecordKeeper` compresses the first sound track of the file with FFmpeg into Opus (mono, 48 kHz,
 32 kbit/s, about 14 MB an hour, `Data/Temp/Audio`) and keeps it with the text in one transaction: the `audio` table
@@ -292,7 +292,7 @@ not taken: the models need the release they were checked with.
 ```
 text
   └─ SpeechScript: a line is a paragraph, a paragraph is cut between sentences into pieces of up to 250 characters
-       ├─ sample (optional): FfmpegVoiceSampleExtractor ── first 30 s, mono, 24 kHz WAV
+       ├─ sample (optional): the voice library ── FfmpegVoiceSampleExtractor ── first 30 s, mono, 24 kHz WAV
        └─ for every piece: LlamaTtsSynthesizer ── llama-tts -m … -mm … -p <piece> --output part-N.wav
                      [--tts-lang] [--tts-voice] [--tts-speaker-file] [--device VulkanN | none]
   └─ WaveJoiner: the samples copied as they are, 250 ms of silence between sentences, 650 ms between paragraphs
@@ -307,8 +307,61 @@ generation. The device is the one of the recognition: the index of a video card 
 
 The result plays on the page (the player of the history) and is saved as WAV where the user chooses; it goes into the
 history like a recognition, its sound compressed to Opus, marked as a generation. The model, language, voice and
-sample of the last generation are remembered (`generation.*` in `Data/settings.json`), so a series of recordings keeps
-one voice.
+sample of the last generation are remembered (`generation.*` in `Data/settings.json`; the sample by its number in the
+library, `generation.sample-id`), so a series of recordings keeps one voice.
+
+The samples live in the voice library, a table of the same database (`voice_samples`, schema version 9,
+`SqliteVoiceSampleStore`): a name and a description of one line each (at most 60 and 120 characters,
+`VoiceSampleText`), where the sample came from, its length and time, and its sound as FLAC (the first 30 seconds of a
+file, mono, 48 kHz, `FfmpegVoiceSampleEncoder`), streamed in and out with `SqliteBlob` and overwritten when deleted.
+The window of the library adds a sample from any audio or video file, plays it (`SamplePreview`), edits its name and
+description in place (Enter or leaving the field keeps, Escape puts back) and deletes it after a confirmation; the
+library keeps its own copy, so a moved or deleted file does not take the sample with it. For a generation
+`VoiceLibrary` writes the chosen sample into `Data/Temp/Audio`, `FfmpegVoiceSampleExtractor` prepares it as before, and
+the file is removed afterwards. A sample path remembered by a version before the library (`generation.sample`) is
+brought into the library once; a path whose file is gone is forgotten.
+
+A sample can also be recorded with a microphone in the window of the library. The sound is taken by the capture
+process: the same program started with `--capture --parent <pid>` (`CaptureHost`), without a shell, as the worker is, so
+a native failure of an audio interface ends that process, not the window. The window writes commands to its standard
+input and reads events from its standard output, one JSON object per line (`CaptureProtocol`): list the sources, open
+or close one (its level is reported ten times a second), start a recording in a folder, pause, resume, stop. While
+recording, `CaptureSession` writes every open source to a WAV track of its own (mono, 48 kHz, 16-bit,
+`WaveTrackWriter`) with the moment of the recording it began at, pauses left out (`RecordingTimeline`); the header of a
+track is brought up to date after every piece, so a track stays readable when the process ends abruptly. Microphones
+come from the capture devices of OpenAL Soft (`OpenAlMicrophones`), the default one first. The process ends, closing
+its tracks, when its input closes or the application ends. The panel of the library records up to 30 seconds into
+`Data/Temp/Recordings`, says when the microphone stays silent (a microphone the operating system does not let
+applications use gives silence), remembers the microphone (`capture.microphone`), and saves the recording through
+`FfmpegVoiceSampleEncoder` like a file.
+
+The Transcription tab records sound through the same process. Its panel lists the microphones and the applications
+that play sound, each with a check box and its level; the list is asked for again every two seconds, so an application
+that starts playing appears, and a checked one that comes back is opened again. While recording, checking a source adds
+a track from that moment and unchecking it closes its track. A track that gets no samples for a while (an application
+that is silent) is filled with silence, so it keeps to the time of the recording. The tracks and their manifest
+(`manifest.json`, `RecordingStore`) live in `Data/Recordings/<time>-<id>`; after Stop, FFmpeg levels every track
+(`dynaudnorm`), places it at its moment (`adelay`) and sums them (`amix … normalize=0`) into a FLAC file named after the
+time the recording began (`FfmpegRecordingMixer`, `RecordingMixdown`), which becomes the source of the tab. The recording
+stays until its record enters the history with its sound (the manifest is marked then); a source that is a recording not
+in the history yet asks before another source replaces it. The first window over the data folder offers to restore a
+recording left unfinished (mixing the tracks a failure left; a track cut short gets the length its WAV file holds). One
+recording runs at a time in the window (`RecordingGate`); a recording longer than a minute is dropped only after a
+question.
+
+The sound of an application alone is taken on Windows 10 2004 and later by the loopback of a process (WASAPI,
+`ActivateAudioInterfaceAsync` with `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`, `WasapiApplications`): the
+applications are the processes with an audio session of an active output device, each counted as the application that
+started it (`ApplicationGrouping`: the WebView2 of Teams counts as Teams), and identified by the name of its program,
+which is remembered (`capture.sources`). On Linux, `pactl -f json list sink-inputs` lists the streams applications play
+and `parec --monitor-stream` records the stream of the chosen one, both started without a shell (`PulseApplications`);
+when its stream ends, the next stream of the same application is followed. On macOS and older Windows only the
+microphones are offered. An application inside a browser cannot be told apart from the rest of the browser.
+
+A voice of a record with kept sound becomes a sample of the voice library from the window of the record: its fragments
+are taken longest first, none shorter than a second, up to 30 seconds (`SampleSegments`), cut out of the kept sound and
+joined by FFmpeg (`FfmpegVoiceSampleCutter`), listened to, named (the name of the voice is offered) and saved as a sample
+from the history.
 
 ## Data folder
 

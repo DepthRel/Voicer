@@ -13,9 +13,9 @@ separadores são Transcrição, Geração, Histórico e Definições.
 | `Sources/Core/Voicer.Core` | as pastas de dados (`AppPaths`), o catálogo de modelos e o seu armazenamento, os dispositivos de cálculo, as transcrições e a sua exportação para Markdown, o histórico dos reconhecimentos (`ITranscriptHistory`), os formatos multimédia, o protocolo do processo de trabalho |
 | `Sources/Infrastructure/Voicer.Downloads` | transferências por HTTPS que continuam após uma interrupção e são verificadas por tamanho e SHA-256; o instalador dos modelos; a leitura da versão mais recente na página do projeto (`ReleaseFeed`) |
 | `Sources/Infrastructure/Voicer.Media` | FFmpeg: encontrá-lo, instalar a build fixada no Windows, extrair o som de qualquer ficheiro como WAV de 16 kHz mono, comprimi-lo em Opus para o histórico, descodificar um som guardado para o leitor |
-| `Sources/Infrastructure/Voicer.Storage` | a base de dados da pasta de dados (SQLite, `Data/voicer.db`): o histórico dos reconhecimentos e o seu som |
+| `Sources/Infrastructure/Voicer.Storage` | a base de dados da pasta de dados (SQLite, `Data/voicer.db`): o histórico dos reconhecimentos e o seu som, a biblioteca de vozes |
 | `Sources/Infrastructure/Voicer.LanguageModels` | o cliente de servidores de modelos de linguagem com a API compatível com OpenAI (LM Studio, Ollama, llama.cpp, Jan): a lista de modelos, as respostas em streaming |
-| `Sources/Infrastructure/Voicer.Audio` | o leitor de um som guardado: `AudioPlayer` sobre o descodificador do FFmpeg e o dispositivo de som (OpenAL Soft) |
+| `Sources/Infrastructure/Voicer.Audio` | o leitor de um som guardado: `AudioPlayer` sobre o descodificador do FFmpeg e o dispositivo de som (OpenAL Soft); a gravação: `CaptureHost`, `CaptureSession`, `OpenAlMicrophones` |
 | `Sources/Infrastructure/Voicer.Diagnostics` | o que um processo tira ao computador além do que o .NET diz: a memória da placa gráfica, lida dos contadores do Windows (pdh.dll) e das estatísticas DRM do Linux |
 | `Sources/Speech/Voicer.Speech.Whisper` | Whisper através do Whisper.net: a lista de dispositivos, o reconhecimento, o anfitrião do processo de trabalho |
 | `Sources/Speech/Voicer.Speech.Speakers` | a distinção dos oradores com o sherpa-onnx (`SherpaSpeakerDetector`), no processador, no processo de trabalho |
@@ -151,7 +151,7 @@ localizado; as páginas mostram-nas.
 Um fragmento guarda a sua voz (`segments.speaker`, vazio sem vozes) e um registo os nomes das suas vozes (`speakers`,
 versão 8 do esquema). A janela de um registo mostra as vozes com um campo cada: um nome novo, reduzido a uma linha de
 60 caracteres no máximo (`SpeakerNames`), é guardado com Enter ou ao sair do campo, e o texto, a exportação, o resumo e
-o início do texto na lista mostram-no de imediato.
+o início do texto na lista mostram-no de imediato; Escape repõe o nome guardado (`InlineEdit`).
 
 Após um reconhecimento, `RecordKeeper` comprime a primeira faixa de som do ficheiro com o FFmpeg em Opus (mono,
 48 kHz, 32 kbit/s, cerca de 14 MB por hora, `Data/Temp/Audio`) e guarda-a com o texto numa só transação: a tabela
@@ -300,7 +300,7 @@ do sistema não é usado: os modelos precisam da versão com que foram verificad
 ```
 texto
   └─ SpeechScript: uma linha é um parágrafo, um parágrafo é cortado entre frases em partes de até 250 caracteres
-       ├─ amostra (opcional): FfmpegVoiceSampleExtractor ── primeiros 30 s, mono, WAV de 24 kHz
+       ├─ amostra (opcional): a biblioteca de vozes ── FfmpegVoiceSampleExtractor ── primeiros 30 s, mono, WAV de 24 kHz
        └─ para cada parte: LlamaTtsSynthesizer ── llama-tts -m … -mm … -p <parte> --output part-N.wav
                      [--tts-lang] [--tts-voice] [--tts-speaker-file] [--device VulkanN | none]
   └─ WaveJoiner: as amostras copiadas tal como estão, 250 ms de silêncio entre frases, 650 ms entre parágrafos
@@ -316,8 +316,62 @@ sozinho.
 
 O resultado é reproduzido na página (o leitor do histórico) e guardado como WAV onde o utilizador escolher; vai para o
 histórico como um reconhecimento, com o seu som comprimido em Opus, marcado como geração. O modelo, o idioma, a voz e
-a amostra da última geração são lembrados (`generation.*` em `Data/settings.json`), por isso uma série de gravações
-mantém uma mesma voz.
+a amostra da última geração são lembrados (`generation.*` em `Data/settings.json`; a amostra pelo seu número na
+biblioteca, `generation.sample-id`), por isso uma série de gravações mantém uma mesma voz.
+
+As amostras vivem na biblioteca de vozes, uma tabela da mesma base de dados (`voice_samples`, versão 9 do esquema,
+`SqliteVoiceSampleStore`): um nome e uma descrição de uma linha cada (60 e 120 caracteres no máximo,
+`VoiceSampleText`), de onde veio a amostra, a sua duração e hora, e o seu som em FLAC (os primeiros 30 segundos de um
+ficheiro, mono, 48 kHz, `FfmpegVoiceSampleEncoder`), que entra e sai com `SqliteBlob` e é sobrescrito ao ser eliminado.
+A janela da biblioteca adiciona uma amostra a partir de qualquer ficheiro de áudio ou vídeo, reprodu-la
+(`SamplePreview`), edita o nome e a descrição na própria linha (Enter ou sair do campo guarda, Escape repõe) e elimina-a
+após confirmação; a biblioteca guarda a sua própria cópia, por isso um ficheiro movido ou apagado não leva a amostra
+consigo. Para uma geração, `VoiceLibrary` escreve a amostra escolhida em `Data/Temp/Audio`, `FfmpegVoiceSampleExtractor`
+prepara-a como antes e o ficheiro é removido depois. O caminho de uma amostra lembrado por uma versão anterior à
+biblioteca (`generation.sample`) é trazido para a biblioteca uma vez; um caminho cujo ficheiro já não existe é
+esquecido.
+
+Uma amostra também pode ser gravada com um microfone na janela da biblioteca. O som é captado pelo processo de
+gravação: o mesmo programa iniciado com `--capture --parent <pid>` (`CaptureHost`), sem shell, como o worker, de modo
+que uma falha nativa de uma interface de áudio termina esse processo, não a janela. A janela escreve comandos na sua
+entrada padrão e lê eventos da sua saída padrão, um objeto JSON por linha (`CaptureProtocol`): listar as fontes, abrir
+ou fechar uma (o seu nível é comunicado dez vezes por segundo), começar uma gravação numa pasta, pausar, retomar, parar.
+Durante a gravação, `CaptureSession` escreve cada fonte aberta numa faixa WAV própria (mono, 48 kHz, 16 bits,
+`WaveTrackWriter`) com o momento da gravação em que começou, sem contar as pausas (`RecordingTimeline`); o cabeçalho de
+uma faixa é atualizado após cada pedaço, por isso uma faixa continua legível quando o processo termina de repente. Os
+microfones vêm dos dispositivos de captura do OpenAL Soft (`OpenAlMicrophones`), o predefinido primeiro. O processo
+termina, fechando as suas faixas, quando a sua entrada é fechada ou a aplicação termina. O painel da biblioteca grava
+até 30 segundos em `Data/Temp/Recordings`, avisa quando o microfone fica em silêncio (um microfone que o sistema
+operativo não deixa as aplicações usar dá silêncio), lembra o microfone (`capture.microphone`) e guarda a gravação com
+`FfmpegVoiceSampleEncoder` como um ficheiro.
+
+O separador Transcrição grava som pelo mesmo processo. O seu painel lista os microfones e as aplicações que reproduzem
+som, cada um com uma caixa de verificação e o seu nível; a lista é pedida de novo a cada dois segundos, por isso uma
+aplicação que começa a tocar aparece e uma marcada que volta é aberta de novo. Durante a gravação, marcar uma fonte
+acrescenta uma faixa a partir desse momento e desmarcá-la fecha a sua faixa. Uma faixa que deixa de receber amostras
+durante algum tempo (uma aplicação em silêncio) é preenchida com silêncio, mantendo o tempo da gravação. As faixas e o
+seu manifesto (`manifest.json`, `RecordingStore`) ficam em `Data/Recordings/<hora>-<id>`; depois de Parar, o FFmpeg
+nivela cada faixa (`dynaudnorm`), coloca-a no seu momento (`adelay`) e soma-as (`amix … normalize=0`) num ficheiro FLAC com
+o nome da hora de início (`FfmpegRecordingMixer`, `RecordingMixdown`), que passa a ser a fonte do separador. A gravação
+fica até o seu registo entrar no histórico com o som (o manifesto é então marcado); uma fonte que é uma gravação ainda
+fora do histórico pergunta antes de outra fonte a substituir. A primeira janela sobre a pasta de dados oferece restaurar
+uma gravação por terminar (mistura as faixas que uma falha deixou; uma faixa cortada recebe a duração que o seu ficheiro
+WAV contém). Na janela corre uma gravação de cada vez (`RecordingGate`); uma gravação com mais de um minuto só é
+descartada depois de uma pergunta.
+
+O som de uma única aplicação é captado no Windows 10 2004 e posteriores pelo loopback de um processo (WASAPI,
+`ActivateAudioInterfaceAsync` com `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`, `WasapiApplications`): as
+aplicações são os processos com uma sessão de áudio de um dispositivo de saída ativo, cada um atribuído à aplicação que o
+iniciou (`ApplicationGrouping`: o WebView2 do Teams conta como Teams), e identificadas pelo nome do seu programa, que é
+lembrado (`capture.sources`). No Linux, `pactl -f json list sink-inputs` lista os fluxos que as aplicações reproduzem e
+`parec --monitor-stream` grava o fluxo da escolhida, ambos iniciados sem shell (`PulseApplications`); quando o seu fluxo
+termina, é seguido o fluxo seguinte da mesma aplicação. No macOS e em Windows mais antigos só são oferecidos os
+microfones. Uma aplicação dentro de um navegador não pode ser separada do resto do navegador.
+
+Uma voz de um registo com som guardado torna-se uma amostra da biblioteca de vozes a partir da janela do registo: os seus
+fragmentos são escolhidos dos mais longos para os mais curtos, nenhum com menos de um segundo, até 30 segundos
+(`SampleSegments`), cortados do som guardado e unidos pelo FFmpeg (`FfmpegVoiceSampleCutter`), ouvidos, nomeados (é
+oferecido o nome da voz) e guardados como amostra do histórico.
 
 ## Pasta de dados
 

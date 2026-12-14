@@ -1,0 +1,211 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:Voicer.UI.Localization"
+        xmlns:vm="using:Voicer.UI.ViewModels.Dialogs"
+        xmlns:items="using:Voicer.UI.ViewModels.Items"
+        xmlns:controls="using:Voicer.UI.Controls"
+        xmlns:synthesis="using:Voicer.Core.Synthesis"
+        xmlns:capture="using:Voicer.Core.Capture"
+        x:Class="Voicer.UI.Views.Dialogs.VoiceLibraryWindow"
+        x:DataType="vm:VoiceLibraryViewModel"
+        Title="{loc:Loc VoiceLibrary.Title}"
+        Icon="avares://Voicer.UI/Assets/voicer.ico"
+        Width="820" Height="620" MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+
+  <Panel>
+    <Border Background="{StaticResource WindowHaloBrush}" IsHitTestVisible="False" />
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="22,18,22,18">
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,14">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="page-title" FontSize="17" Text="{loc:Loc VoiceLibrary.Title}" />
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc VoiceLibrary.Hint}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="12,0,0,0">
+          <Button Classes="outline" Command="{Binding RecordCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <controls:IconView Classes="small" IconKey="Icon.Mic" />
+              <TextBlock Text="{loc:Loc VoiceLibrary.Record}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="outline" Command="{Binding ImportFromFileCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <controls:IconView Classes="small" IconKey="Icon.Upload" />
+              <TextBlock Text="{loc:Loc VoiceLibrary.FromFile}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- A problem: a file that could not be added, a change that could not be kept. -->
+      <StackPanel Grid.Row="1" Spacing="8" Margin="0,0,0,10">
+        <Border Classes="banner error" IsVisible="{Binding HasError}">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <controls:IconView IconKey="Icon.Alert" Foreground="{StaticResource DangerBrush}" Margin="0,0,10,0" VerticalAlignment="Top" />
+            <SelectableTextBlock Grid.Column="1" Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="icon" Padding="4" Margin="8,0,0,0" VerticalAlignment="Center"
+                    Command="{Binding DismissErrorCommand}" ToolTip.Tip="{loc:Loc Common.Hide}">
+              <controls:IconView Classes="small" IconKey="Icon.X" />
+            </Button>
+          </Grid>
+        </Border>
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsImporting}" />
+
+        <!-- The panel that records a sample: the microphone and its level, a text to read, then listen, again or save. -->
+        <Border Classes="card" IsVisible="{Binding HasRecorder}">
+          <Grid ColumnDefinitions="*,Auto">
+            <ContentControl Content="{Binding Recorder}">
+              <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:SampleRecorderViewModel">
+                  <StackPanel Spacing="10">
+                    <TextBlock Classes="section" Text="{loc:Loc SampleRecorder.Title}" />
+                    <Border Classes="banner error" IsVisible="{Binding HasError}">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <controls:IconView IconKey="Icon.Alert" Foreground="{StaticResource DangerBrush}" Margin="0,0,10,0" VerticalAlignment="Top" />
+                        <SelectableTextBlock Grid.Column="1" Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Classes="icon" Padding="4" Margin="8,0,0,0" VerticalAlignment="Center"
+                                Command="{Binding DismissErrorCommand}" ToolTip.Tip="{loc:Loc Common.Hide}">
+                          <controls:IconView Classes="small" IconKey="Icon.X" />
+                        </Button>
+                      </Grid>
+                    </Border>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <TextBlock Classes="muted" VerticalAlignment="Center" Margin="0,0,10,0" Text="{loc:Loc SampleRecorder.Microphone}" />
+                      <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
+                                ItemsSource="{Binding Microphones}"
+                                SelectedItem="{Binding SelectedMicrophone}"
+                                IsEnabled="{Binding CanChooseMicrophone}"
+                                AutomationProperties.Name="{loc:Loc SampleRecorder.Microphone}">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="capture:CaptureSource">
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <ProgressBar Grid.Column="2" Width="140" Margin="12,0,0,0" VerticalAlignment="Center"
+                                   Minimum="0" Maximum="1" Value="{Binding Level}"
+                                   ToolTip.Tip="{loc:Loc SampleRecorder.Level}" AutomationProperties.Name="{loc:Loc SampleRecorder.Level}" />
+                    </Grid>
+                    <TextBlock Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" Text="{loc:Loc SampleRecorder.SilenceHint}" IsVisible="{Binding ShowSilenceHint}" />
+
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc SampleRecorder.Advice}" />
+                    <Border Classes="tag" Padding="14,10">
+                      <SelectableTextBlock TextWrapping="Wrap" FontSize="15" LineHeight="23" Text="{Binding ReadingText}" />
+                    </Border>
+
+                    <!-- Before and while recording. -->
+                    <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding !IsRecorded}">
+                      <Button Classes="accent" Command="{Binding StartCommand}" IsVisible="{Binding IsWaiting}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <controls:IconView Classes="small" IconKey="Icon.Mic" Foreground="White" />
+                          <TextBlock Text="{loc:Loc SampleRecorder.Start}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <Button Classes="accent" Command="{Binding StopCommand}" IsVisible="{Binding IsRecording}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <controls:IconView Classes="small" IconKey="Icon.Stop" Foreground="White" />
+                          <TextBlock Text="{loc:Loc SampleRecorder.Stop}" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                      <ProgressBar Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Minimum="0" Maximum="100"
+                                   Value="{Binding ElapsedPercent}" IsVisible="{Binding IsRecording}" />
+                      <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Text="{Binding ElapsedText}" IsVisible="{Binding IsRecording}" />
+                    </Grid>
+
+                    <!-- A finished recording: listen, record again, or save it under a name. -->
+                    <StackPanel Spacing="8" IsVisible="{Binding IsRecorded}">
+                      <Grid ColumnDefinitions="Auto,Auto,*">
+                        <Button Classes="icon" Command="{Binding ListenCommand}"
+                                ToolTip.Tip="{loc:Loc SampleRecorder.Listen}" AutomationProperties.Name="{loc:Loc SampleRecorder.Listen}">
+                          <Panel>
+                            <controls:IconView IconKey="Icon.Play" IsVisible="{Binding !IsListening}" />
+                            <controls:IconView IconKey="Icon.Stop" IsVisible="{Binding IsListening}" />
+                          </Panel>
+                        </Button>
+                        <TextBlock Grid.Column="1" Classes="muted" Margin="8,0" VerticalAlignment="Center" Text="{Binding ElapsedText}" />
+                        <Button Grid.Column="2" Classes="outline" HorizontalAlignment="Right" Command="{Binding RecordAgainCommand}">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <controls:IconView Classes="small" IconKey="Icon.Refresh" />
+                            <TextBlock Text="{loc:Loc SampleRecorder.RecordAgain}" VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                      </Grid>
+                      <Grid ColumnDefinitions="2*,3*,Auto">
+                        <TextBox Text="{Binding Name}" PlaceholderText="{loc:Loc SampleRecorder.NamePlaceholder}"
+                                 MaxLength="{x:Static synthesis:VoiceSampleText.NAME_MAX_LENGTH}"
+                                 AutomationProperties.Name="{loc:Loc SampleRecorder.NamePlaceholder}" />
+                        <TextBox Grid.Column="1" Margin="8,0,0,0" Text="{Binding Description}"
+                                 PlaceholderText="{loc:Loc VoiceLibrary.DescriptionPlaceholder}"
+                                 MaxLength="{x:Static synthesis:VoiceSampleText.DESCRIPTION_MAX_LENGTH}"
+                                 AutomationProperties.Name="{loc:Loc VoiceLibrary.DescriptionPlaceholder}" />
+                        <Button Grid.Column="2" Classes="accent" Margin="8,0,0,0" Command="{Binding SaveCommand}"
+                                Content="{loc:Loc SampleRecorder.Save}" />
+                      </Grid>
+                    </StackPanel>
+                  </StackPanel>
+                </DataTemplate>
+              </ContentControl.ContentTemplate>
+            </ContentControl>
+            <Button Grid.Column="1" Classes="icon" VerticalAlignment="Top" Margin="8,0,0,0" Command="{Binding CloseRecorderCommand}"
+                    ToolTip.Tip="{loc:Loc Common.Close}" AutomationProperties.Name="{loc:Loc Common.Close}">
+              <controls:IconView IconKey="Icon.X" />
+            </Button>
+          </Grid>
+        </Border>
+      </StackPanel>
+
+      <!-- A row per sample: listen, the name and the description edited in place, the length, where it came from. -->
+      <Panel Grid.Row="2">
+        <TextBlock Classes="muted" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440"
+                   TextAlignment="Center" Text="{loc:Loc VoiceLibrary.Empty}" IsVisible="{Binding IsEmpty}" />
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Samples}" Margin="0,0,6,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="items:VoiceSampleItemViewModel">
+                <Border Classes="model-card" Classes.installed="{Binding IsPlaying}" Margin="0,0,0,8" Padding="12,8">
+                  <Grid ColumnDefinitions="Auto,2*,3*,Auto,Auto">
+                    <Button Classes="icon" VerticalAlignment="Center" Command="{Binding PlayCommand}"
+                            ToolTip.Tip="{loc:Loc VoiceLibrary.Play}" AutomationProperties.Name="{loc:Loc VoiceLibrary.Play}">
+                      <Panel>
+                        <controls:IconView IconKey="Icon.Play" IsVisible="{Binding !IsPlaying}" />
+                        <controls:IconView IconKey="Icon.Stop" IsVisible="{Binding IsPlaying}" />
+                      </Panel>
+                    </Button>
+                    <TextBox Grid.Column="1" Classes="bare" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                             Text="{Binding Name}"
+                             MaxLength="{x:Static synthesis:VoiceSampleText.NAME_MAX_LENGTH}"
+                             controls:InlineEdit.CommitCommand="{Binding CommitCommand}"
+                             controls:InlineEdit.RevertCommand="{Binding RevertCommand}"
+                             AutomationProperties.Name="{Binding Name}" />
+                    <TextBox Grid.Column="2" Classes="bare" Margin="10,0,0,0" VerticalAlignment="Center"
+                             Text="{Binding Description}"
+                             PlaceholderText="{loc:Loc VoiceLibrary.DescriptionPlaceholder}"
+                             MaxLength="{x:Static synthesis:VoiceSampleText.DESCRIPTION_MAX_LENGTH}"
+                             controls:InlineEdit.CommitCommand="{Binding CommitCommand}"
+                             controls:InlineEdit.RevertCommand="{Binding RevertCommand}"
+                             AutomationProperties.Name="{loc:Loc VoiceLibrary.DescriptionPlaceholder}" />
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10" Margin="12,0" VerticalAlignment="Center">
+                      <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding DurationText}" />
+                      <Border Classes="tag" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding OriginText}" />
+                      </Border>
+                    </StackPanel>
+                    <Button Grid.Column="4" Classes="icon delete" VerticalAlignment="Center" Command="{Binding DeleteCommand}"
+                            ToolTip.Tip="{loc:Loc VoiceLibrary.Delete}" AutomationProperties.Name="{loc:Loc VoiceLibrary.Delete}">
+                      <controls:IconView IconKey="Icon.Trash" />
+                    </Button>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Panel>
+
+      <Button Grid.Row="3" Classes="outline" HorizontalAlignment="Right" Margin="0,14,0,0"
+              Content="{loc:Loc Common.Close}" IsCancel="True" Click="OnCloseClick" />
+    </Grid>
+  </Panel>
+</Window>

@@ -3,16 +3,12 @@ using Voicer.Media;
 namespace Voicer.UI.Services.History;
 
 /// <summary>
-/// The folder of the sound files that live only for a while: a sound compressed before it goes into the history, and
-/// a sound taken out of the history for the player. Files left by a crash are removed on the next start.
+/// The folder of the sound files that live only for a while: a sound compressed before it goes into the history, a
+/// sound taken out of the history for the player, and a sample of the voice library on its way in or out. Files left
+/// by a crash are removed on the next start.
 /// </summary>
 public sealed class TemporaryAudioFolder
 {
-    /// <summary>
-    /// The files of the folder.
-    /// </summary>
-    private const string PATTERN = "*" + FfmpegAudioEncoder.EXTENSION;
-
     /// <summary>
     /// Initializes a new instance of the <see cref="TemporaryAudioFolder"/> class.
     /// </summary>
@@ -30,14 +26,25 @@ public sealed class TemporaryAudioFolder
     public string Directory { get; }
 
     /// <summary>
-    /// Names a new file in the folder; the folder is created when it is missing.
+    /// Names a new file of compressed sound (Ogg Opus) in the folder; the folder is created when it is missing.
     /// </summary>
     /// <returns>The full path of the file; it does not exist yet.</returns>
     public string NewFile()
     {
+        return NewFile(FfmpegAudioEncoder.EXTENSION);
+    }
+
+    /// <summary>
+    /// Names a new file of a kind in the folder; the folder is created when it is missing.
+    /// </summary>
+    /// <param name="extension">The extension of the file, with its dot.</param>
+    /// <returns>The full path of the file; it does not exist yet.</returns>
+    public string NewFile(string extension)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(extension);
         System.IO.Directory.CreateDirectory(Directory);
 
-        return Path.Combine(Directory, Guid.NewGuid().ToString("N") + FfmpegAudioEncoder.EXTENSION);
+        return Path.Combine(Directory, Guid.NewGuid().ToString("N") + extension);
     }
 
     /// <summary>
@@ -66,7 +73,7 @@ public sealed class TemporaryAudioFolder
             return;
         }
 
-        foreach (var file in System.IO.Directory.EnumerateFiles(Directory, PATTERN))
+        foreach (var file in System.IO.Directory.EnumerateFiles(Directory))
         {
             Delete(file);
         }

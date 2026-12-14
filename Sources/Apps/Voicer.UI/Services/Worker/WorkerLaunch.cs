@@ -44,10 +44,22 @@ public sealed record WorkerLaunch(string FileName, IReadOnlyList<string> Prefix)
     /// <returns>The arguments of the process.</returns>
     public IReadOnlyList<string> ArgumentsFor(IReadOnlyList<string> command)
     {
+        return ArgumentsFor(WorkerProtocol.WORKER_SWITCH, command);
+    }
+
+    /// <summary>
+    /// Gets every argument of a helper process of the application: the worker or the capture process.
+    /// </summary>
+    /// <param name="programSwitch">The first argument that names the helper.</param>
+    /// <param name="command">The command and its options.</param>
+    /// <returns>The arguments of the process.</returns>
+    public IReadOnlyList<string> ArgumentsFor(string programSwitch, IReadOnlyList<string> command)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(programSwitch);
         ArgumentNullException.ThrowIfNull(command);
 
         var parent = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        return [.. Prefix, WorkerProtocol.WORKER_SWITCH, WorkerProtocol.PARENT_OPTION, parent, .. command];
+        return [.. Prefix, programSwitch, WorkerProtocol.PARENT_OPTION, parent, .. command];
     }
 }

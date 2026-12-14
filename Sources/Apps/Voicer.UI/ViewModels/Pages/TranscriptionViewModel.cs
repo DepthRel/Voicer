@@ -10,6 +10,7 @@ using Voicer.Localization;
 using Voicer.Media.Ffmpeg;
 using Voicer.Speech.Speakers;
 using Voicer.UI.Enums;
+using Voicer.UI.Services.Capture;
 using Voicer.UI.Services.Configuration;
 using Voicer.UI.Services.Devices;
 using Voicer.UI.Services.Dialogs;
@@ -114,6 +115,24 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     private readonly Action<SettingsSection> _openSettings;
 
     /// <summary>
+    /// What recording sound needs, or <see langword="null"/> when the tab only takes files.
+    /// </summary>
+    private readonly SoundRecording? _recording;
+
+    /// <summary>
+    /// Whether the recordings left from before were offered already.
+    /// </summary>
+    private bool _recoveryOffered;
+
+    /// <summary>
+    /// The open panel that records sound, or <see langword="null"/>.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRecorder))]
+    [NotifyCanExecuteChangedFor(nameof(RecordCommand))]
+    private SoundRecorderViewModel? _recorder;
+
+    /// <summary>
     /// Stops the recognition in progress, or <see langword="null"/>.
     /// </summary>
     private CancellationTokenSource? _recognition;
@@ -156,7 +175,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanTakeSource))]
-    [NotifyCanExecuteChangedFor(nameof(RecognizeCommand), nameof(BrowseCommand), nameof(ClearSourceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RecognizeCommand), nameof(BrowseCommand), nameof(ClearSourceCommand), nameof(RecordCommand))]
     private bool _isLoadingSource;
 
     /// <summary>
@@ -196,7 +215,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(CanTakeSource))]
-    [NotifyCanExecuteChangedFor(nameof(RecognizeCommand), nameof(CancelCommand), nameof(BrowseCommand), nameof(ClearSourceCommand), nameof(SummarizeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RecognizeCommand), nameof(CancelCommand), nameof(BrowseCommand), nameof(ClearSourceCommand), nameof(SummarizeCommand), nameof(RecordCommand))]
     private bool _isBusy;
 
     /// <summary>
@@ -268,6 +287,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// <param name="meter">Measures what the recognition takes from the computer.</param>
     /// <param name="openSettings">Opens the settings at a place and lights it up.</param>
     /// <param name="time">The clock that measures a recognition; the system clock by default.</param>
+    /// <param name="recording">What recording sound needs, or <see langword="null"/> when the tab only takes files.</param>
     public TranscriptionViewModel(
         ILocalizer localizer,
         IModelStore store,
@@ -284,7 +304,8 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         ISpeakerPreferencesStore speakerPreferences,
         ResourceMeterViewModel meter,
         Action<SettingsSection> openSettings,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        SoundRecording? recording = null)
         : base(localizer)
     {
         _inspector = inspector ?? throw new ArgumentNullException(nameof(inspector));
@@ -302,6 +323,7 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         Meter = meter ?? throw new ArgumentNullException(nameof(meter));
         _openSettings = openSettings ?? throw new ArgumentNullException(nameof(openSettings));
         _time = time ?? TimeProvider.System;
+        _recording = recording;
 
         var speakers = _speakerPreferences.Load();
         FindsSpeakers = speakers.FindsSpeakers;
@@ -443,6 +465,16 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// </summary>
     public bool HasError => !string.IsNullOrEmpty(ErrorMessage);
 
+    /// <summary>
+    /// Gets a value indicating whether the panel that records sound is open.
+    /// </summary>
+    public bool HasRecorder => Recorder is not null;
+
+    /// <summary>
+    /// Gets a value indicating whether the tab can record sound at all.
+    /// </summary>
+    public bool CanRecordSound => _recording is not null;
+
     /// <inheritdoc />
     public override void Activate()
     {
@@ -452,6 +484,12 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         {
             _devicesRequested = true;
             _ = LoadDevicesAsync();
+        }
+
+        if (_recording is { CanRecover: true } && !_recoveryOffered)
+        {
+            _recoveryOffered = true;
+            _ = OfferRecoveryAsync();
         }
     }
 
@@ -473,6 +511,11 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         {
             ShowError(Localizer.Format("Transcription.Unsupported", name));
 
+            return false;
+        }
+
+        if (!await DropRecordingAsync(path))
+        {
             return false;
         }
 
@@ -558,9 +601,15 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     /// <summary>
     /// Forgets the chosen file.
     /// </summary>
+    /// <returns>A task that completes when the file is forgotten, or kept because the user kept its recording.</returns>
     [RelayCommand(CanExecute = nameof(CanClearSource))]
-    private void ClearSource()
+    private async Task ClearSourceAsync()
     {
+        if (!await DropRecordingAsync(null))
+        {
+            return;
+        }
+
         Source = null;
         Result = null;
     }
@@ -877,6 +926,12 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
         {
             var kept = await _keeper.KeepAsync(transcript, progress, cancellationToken);
             _recordId = kept.Id;
+            if (kept.AudioFailure is null && _recording?.Store.FolderOf(Source?.FullPath) is { } recordingFolder)
+            {
+                // The history holds the sound now: the recording is no longer needed.
+                _recording.Store.MarkKept(recordingFolder);
+            }
+
             if (kept.AudioFailure is { } failure)
             {
                 ShowError(Localizer.Format("Transcription.AudioNotSaved", Localizer.Describe(failure)));
@@ -946,5 +1001,138 @@ public sealed partial class TranscriptionViewModel : PageViewModelBase
     {
         FixSection = fix;
         ErrorMessage = message;
+    }
+
+    /// <summary>
+    /// Opens the panel that records sound in place of the file.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRecord))]
+    private void Record()
+    {
+        ErrorMessage = null;
+        var recorder = _recording!.CreateRecorder();
+        recorder.Finished += OnRecorderFinished;
+        recorder.Closed += OnRecorderClosed;
+        Recorder = recorder;
+        recorder.Begin();
+    }
+
+    /// <summary>
+    /// Tells whether the panel that records sound can open.
+    /// </summary>
+    /// <returns><see langword="true"/> when the tab records sound, it is not open and a source can be taken.</returns>
+    private bool CanRecord()
+    {
+        return _recording is not null && Recorder is null && CanTakeSource;
+    }
+
+    /// <summary>
+    /// Closes the panel that records sound.
+    /// </summary>
+    private void CloseRecorder()
+    {
+        if (Recorder is not { } recorder)
+        {
+            return;
+        }
+
+        Recorder = null;
+        recorder.Finished -= OnRecorderFinished;
+        recorder.Closed -= OnRecorderClosed;
+        recorder.Dispose();
+    }
+
+    /// <summary>
+    /// Takes a finished recording as the source of the tab.
+    /// </summary>
+    /// <param name="sender">The panel.</param>
+    /// <param name="file">The mixed recording.</param>
+    private void OnRecorderFinished(object? sender, string file)
+    {
+        CloseRecorder();
+        _ = SetSourceAsync(file);
+    }
+
+    /// <summary>
+    /// Closes the panel the user closed.
+    /// </summary>
+    /// <param name="sender">The panel.</param>
+    /// <param name="e">The event arguments.</param>
+    private void OnRecorderClosed(object? sender, EventArgs e)
+    {
+        CloseRecorder();
+    }
+
+    /// <summary>
+    /// Lets go of the recording that is the source of the tab before another source replaces it: one whose record is in
+    /// the history goes without a question; one that is not asks first.
+    /// </summary>
+    /// <param name="next">The file that comes in its place, or <see langword="null"/> when the source is cleared.</param>
+    /// <returns><see langword="false"/> when the user keeps the recording.</returns>
+    private async Task<bool> DropRecordingAsync(string? next)
+    {
+        if (_recording is not { } recording || recording.Store.FolderOf(Source?.FullPath) is not { } folder ||
+            folder == recording.Store.FolderOf(next))
+        {
+            return true;
+        }
+
+        if (recording.Store.Read(folder) is not { Kept: true })
+        {
+            var question = new ConfirmDialogViewModel(
+                Localizer.Get("Recording.DropTitle"),
+                Localizer.Get("Recording.DropMessage"),
+                Localizer.Get("Recording.DropConfirm"));
+            if (!await _dialogs.ConfirmAsync(question))
+            {
+                return false;
+            }
+        }
+
+        Source = null;
+        recording.Store.Delete(folder);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Offers to restore a recording a failure or a closed window left unfinished: its tracks are mixed and it becomes
+    /// the source. Recordings whose record is in the history are removed; one the user does not restore now is offered
+    /// again on the next start.
+    /// </summary>
+    /// <returns>A task that completes when the offer is answered.</returns>
+    private async Task OfferRecoveryAsync()
+    {
+        var recording = _recording!;
+        foreach (var folder in recording.Store.Unfinished())
+        {
+            var manifest = recording.Store.Read(folder);
+            if (manifest is null or { Kept: true })
+            {
+                recording.Store.Delete(folder);
+
+                continue;
+            }
+
+            var question = new ConfirmDialogViewModel(
+                Localizer.Get("Recording.RestoreTitle"),
+                Localizer.Format("Recording.RestoreMessage", DisplayText.Moment(Localizer, manifest.CreatedAt)),
+                Localizer.Get("Recording.RestoreConfirm"));
+            if (!await _dialogs.ConfirmAsync(question))
+            {
+                return;
+            }
+
+            try
+            {
+                await SetSourceAsync(await recording.Mixdown.MixAsync(folder, CancellationToken.None));
+            }
+            catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException or IOException or UnauthorizedAccessException)
+            {
+                ShowError(Localizer.Format("Recording.MixFailed", Localizer.Describe(ex)));
+            }
+
+            return;
+        }
     }
 }

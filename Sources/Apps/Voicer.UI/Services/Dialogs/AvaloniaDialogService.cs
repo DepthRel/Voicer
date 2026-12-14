@@ -89,6 +89,18 @@ public sealed class AvaloniaDialogService : IDialogService
     }
 
     /// <inheritdoc />
+    public async Task ShowVoiceLibraryAsync(VoiceLibraryViewModel library)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        if (_owner() is not { } owner)
+        {
+            return;
+        }
+
+        await new VoiceLibraryWindow { DataContext = library }.ShowDialog(owner);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> ConfirmAsync(ConfirmDialogViewModel question)
     {
         ArgumentNullException.ThrowIfNull(question);

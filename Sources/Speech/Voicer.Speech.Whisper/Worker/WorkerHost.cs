@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Voicer.Core.Enums;
 using Voicer.Core.Protocol;
@@ -89,7 +88,7 @@ public sealed class WorkerHost
             command = [.. args.Skip(2)];
             if (int.TryParse(args[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parent))
             {
-                WatchParent(parent, cancellation);
+                ParentProcess.CancelWhenEnded(parent, cancellation);
             }
         }
 
@@ -118,39 +117,6 @@ public sealed class WorkerHost
         return commandLine!.Command == WorkerProtocol.DEVICES_COMMAND
             ? ListDevices()
             : await TranscribeAsync(commandLine, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Cancels the work when the application that started the worker ends.
-    /// </summary>
-    /// <param name="parentId">The process id of the application.</param>
-    /// <param name="cancellation">The cancellation of the work.</param>
-    private static void WatchParent(int parentId, CancellationTokenSource cancellation)
-    {
-        Process parent;
-        try
-        {
-            parent = Process.GetProcessById(parentId);
-        }
-        catch (ArgumentException)
-        {
-            // The application is already gone.
-            cancellation.Cancel();
-
-            return;
-        }
-
-        _ = Task.Run(
-            async () =>
-            {
-                using (parent)
-                {
-                    await parent.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-                }
-
-                await cancellation.CancelAsync().ConfigureAwait(false);
-            },
-            CancellationToken.None);
     }
 
     /// <summary>

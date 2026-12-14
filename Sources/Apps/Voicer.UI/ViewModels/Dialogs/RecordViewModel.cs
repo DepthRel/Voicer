@@ -43,6 +43,18 @@ public sealed partial class RecordViewModel : ObservableObject
     private readonly RecordCorrector? _corrector;
 
     /// <summary>
+    /// Makes the panel that turns a voice into a sample of the voice library, or <see langword="null"/>.
+    /// </summary>
+    private readonly Func<SpeakerItemViewModel, SpeakerSampleViewModel>? _createSample;
+
+    /// <summary>
+    /// The open panel that turns a voice into a sample, or <see langword="null"/>.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSpeakerSample))]
+    private SpeakerSampleViewModel? _speakerSample;
+
+    /// <summary>
     /// The found passage the record was opened at, or <see langword="null"/>.
     /// </summary>
     private readonly RecordFocus? _focus;
@@ -147,6 +159,7 @@ public sealed partial class RecordViewModel : ObservableObject
     /// <param name="summary">The summary of the record, or <see langword="null"/> for a text that is not in the history.</param>
     /// <param name="focus">The found passage the record is opened at, or <see langword="null"/>.</param>
     /// <param name="corrector">The corrections of the record, or <see langword="null"/> when its text cannot be corrected.</param>
+    /// <param name="createSample">Makes the panel that turns a voice into a sample of the voice library, or <see langword="null"/>.</param>
     public RecordViewModel(
         ILocalizer localizer,
         Transcript transcript,
@@ -156,8 +169,10 @@ public sealed partial class RecordViewModel : ObservableObject
         string? audioNote = null,
         SummaryPanelViewModel? summary = null,
         RecordFocus? focus = null,
-        RecordCorrector? corrector = null)
+        RecordCorrector? corrector = null,
+        Func<SpeakerItemViewModel, SpeakerSampleViewModel>? createSample = null)
     {
+        _createSample = createSample;
         _localizer = localizer ?? throw new ArgumentNullException(nameof(localizer));
         _transcript = transcript ?? throw new ArgumentNullException(nameof(transcript));
         Details = localizer.Format(
@@ -180,7 +195,8 @@ public sealed partial class RecordViewModel : ObservableObject
             name,
             localizer.Format("Speaker.Default", number + 1),
             corrector is not null,
-            RenameSpeakerAsync))];
+            RenameSpeakerAsync,
+            createSample is null ? null : MakeSampleAsync))];
         _marked = Mark();
     }
 
@@ -213,6 +229,11 @@ public sealed partial class RecordViewModel : ObservableObject
     /// Gets a value indicating whether the record has a player.
     /// </summary>
     public bool HasPlayer => Player is not null;
+
+    /// <summary>
+    /// Gets a value indicating whether the panel that turns a voice into a sample is open.
+    /// </summary>
+    public bool HasSpeakerSample => SpeakerSample is not null;
 
     /// <summary>
     /// Gets why the record cannot be listened to, or <see langword="null"/> when it can.
@@ -554,5 +575,30 @@ public sealed partial class RecordViewModel : ObservableObject
         }
 
         return new MarkedText(text, words, passage, phrase, corrections);
+    }
+
+    /// <summary>
+    /// Closes the panel that turns a voice into a sample, and removes the sample it made but did not save.
+    /// </summary>
+    [RelayCommand]
+    public void CloseSpeakerSample()
+    {
+        var panel = SpeakerSample;
+        SpeakerSample = null;
+        panel?.Dispose();
+    }
+
+    /// <summary>
+    /// Opens the panel that turns a voice into a sample, in place of one open before.
+    /// </summary>
+    /// <param name="speaker">The voice.</param>
+    /// <returns>A task that completes when the sample is made or the failure shown.</returns>
+    private Task MakeSampleAsync(SpeakerItemViewModel speaker)
+    {
+        CloseSpeakerSample();
+        var panel = _createSample!(speaker);
+        SpeakerSample = panel;
+
+        return panel.PrepareAsync();
     }
 }

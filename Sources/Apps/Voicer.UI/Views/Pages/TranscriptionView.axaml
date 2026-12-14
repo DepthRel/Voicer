@@ -46,6 +46,7 @@
       <!-- 1. The file: dropped here or picked with a click. -->
       <Border x:Name="DropZone"
               Classes="drop-zone"
+              IsVisible="{Binding !HasRecorder}"
               MinHeight="170"
               DragDrop.AllowDrop="True"
               PointerReleased="OnDropZoneReleased"
@@ -69,6 +70,14 @@
             <controls:IconView Classes="large drop-icon" IconKey="Icon.Upload" HorizontalAlignment="Center" />
             <TextBlock Classes="section" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Text="{loc:Loc Transcription.DropTitle}" />
             <TextBlock Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Text="{loc:Loc Transcription.DropHint}" />
+            <!-- Or the sound recorded here: the microphones and the applications that play, mixed into the source. -->
+            <Button Classes="outline" HorizontalAlignment="Center" Margin="0,8,0,0"
+                    Command="{Binding RecordCommand}" IsVisible="{Binding CanRecordSound}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <controls:IconView Classes="small" IconKey="Icon.Mic" />
+                <TextBlock Text="{loc:Loc Recording.Record}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
           </StackPanel>
 
           <Grid ColumnDefinitions="Auto,*,Auto" Margin="22" VerticalAlignment="Center">
@@ -86,14 +95,107 @@
               <TextBlock Classes="muted" Text="{Binding SourceDetails}" TextTrimming="CharacterEllipsis" />
               <TextBlock Classes="muted" FontSize="12" Text="{loc:Loc Transcription.ReplaceHint}" />
             </StackPanel>
-            <Button Grid.Column="2" Classes="icon" VerticalAlignment="Center"
-                    Command="{Binding ClearSourceCommand}"
-                    ToolTip.Tip="{loc:Loc Transcription.ClearSource}"
-                    AutomationProperties.Name="{loc:Loc Transcription.ClearSource}">
-              <controls:IconView IconKey="Icon.X" />
-            </Button>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="icon" VerticalAlignment="Center"
+                      Command="{Binding RecordCommand}" IsVisible="{Binding CanRecordSound}"
+                      ToolTip.Tip="{loc:Loc Recording.Record}"
+                      AutomationProperties.Name="{loc:Loc Recording.Record}">
+                <controls:IconView IconKey="Icon.Mic" />
+              </Button>
+              <Button Classes="icon" VerticalAlignment="Center"
+                      Command="{Binding ClearSourceCommand}"
+                      ToolTip.Tip="{loc:Loc Transcription.ClearSource}"
+                      AutomationProperties.Name="{loc:Loc Transcription.ClearSource}">
+                <controls:IconView IconKey="Icon.X" />
+              </Button>
+            </StackPanel>
           </Grid>
         </Panel>
+      </Border>
+
+      <Border Classes="card" IsVisible="{Binding HasRecorder}">
+        <ContentControl Content="{Binding Recorder}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:SoundRecorderViewModel">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <TextBlock Classes="section" VerticalAlignment="Center" Text="{loc:Loc Recording.Title}" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="12,0" VerticalAlignment="Center" IsVisible="{Binding IsActive}">
+                    <Ellipse Width="9" Height="9" Fill="{StaticResource DangerBrush}" VerticalAlignment="Center" IsVisible="{Binding IsRecording}" />
+                    <TextBlock Classes="section" FontSize="15" VerticalAlignment="Center" Text="{Binding ElapsedText}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Command="{Binding StartCommand}" IsVisible="{Binding IsIdle}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:IconView Classes="small" IconKey="Icon.Mic" Foreground="White" />
+                        <TextBlock Text="{loc:Loc Recording.Start}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="outline" Command="{Binding PauseCommand}" IsVisible="{Binding IsRecording}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:IconView Classes="small" IconKey="Icon.Pause" />
+                        <TextBlock Text="{loc:Loc Recording.Pause}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="outline" Command="{Binding ResumeCommand}" IsVisible="{Binding IsPaused}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:IconView Classes="small" IconKey="Icon.Play" />
+                        <TextBlock Text="{loc:Loc Recording.Resume}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="accent" Command="{Binding StopCommand}" IsVisible="{Binding IsActive}">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:IconView Classes="small" IconKey="Icon.Stop" Foreground="White" />
+                        <TextBlock Text="{loc:Loc Recording.Stop}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="outline" Command="{Binding CancelCommand}" Content="{loc:Loc Common.Cancel}" />
+                  </StackPanel>
+                </Grid>
+
+                <Border Classes="banner error" IsVisible="{Binding HasError}">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <controls:IconView IconKey="Icon.Alert" Foreground="{StaticResource DangerBrush}" Margin="0,0,10,0" VerticalAlignment="Top" />
+                    <SelectableTextBlock Grid.Column="1" Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Classes="icon" Padding="4" Margin="8,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding DismissErrorCommand}" ToolTip.Tip="{loc:Loc Common.Hide}">
+                      <controls:IconView Classes="small" IconKey="Icon.X" />
+                    </Button>
+                  </Grid>
+                </Border>
+
+                <StackPanel Spacing="8" IsVisible="{Binding IsMixing}">
+                  <ProgressBar IsIndeterminate="True" />
+                  <TextBlock Classes="muted" Text="{loc:Loc Recording.Mixing}" />
+                </StackPanel>
+
+                <!-- A row per source: checked to be recorded, with its level; the list follows what plays. -->
+                <ItemsControl ItemsSource="{Binding Sources}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="items:RecordingSourceItemViewModel">
+                      <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="0,3">
+                        <CheckBox IsChecked="{Binding IsChecked}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}" />
+                        <Panel Grid.Column="1" Margin="4,0,10,0" VerticalAlignment="Center">
+                          <controls:IconView Classes="small" IconKey="Icon.Mic" IsVisible="{Binding !IsApplication}" />
+                          <controls:IconView Classes="small" IconKey="Icon.Speaker" IsVisible="{Binding IsApplication}" />
+                        </Panel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          <TextBlock Classes="muted" VerticalAlignment="Center" Text="{loc:Loc Recording.NotPlaying}" IsVisible="{Binding !IsAvailable}" />
+                        </StackPanel>
+                        <ProgressBar Grid.Column="3" Width="140" Minimum="0" Maximum="1" Value="{Binding Level}" VerticalAlignment="Center"
+                                     ToolTip.Tip="{loc:Loc Recording.Level}" AutomationProperties.Name="{loc:Loc Recording.Level}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding ApplicationsHint}" />
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Loc Recording.HeadphonesHint}" />
+              </StackPanel>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
       </Border>
 
       <!-- 2. The model and the device, then whether the speakers are told apart and how many there are. -->
